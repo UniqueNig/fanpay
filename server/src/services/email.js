@@ -366,3 +366,31 @@ export function sendDepositConfirmationEmail(to, fullName, amount) {
     })
   );
 }
+
+// Fired by services/purchaseAlerts.js when a Maskawasub/VTpass purchase
+// fails at the provider — the raw provider text (e.g. Maskawasub's own
+// "Insufficient balance" on FanFi's wholesale account, or a VTpass
+// response_description) is deliberately shown here and NOWHERE the customer
+// can see it — see routes/vtu.js's debitThenPurchase, which shows the
+// customer a generic message instead. Throttled by the caller, not this
+// function, so it stays a pure formatter/sender like the rest of this file.
+export function sendPurchaseFailureAlert(to, { provider, product, uid, reference, rawMessage }) {
+  return send(
+    to,
+    `⚠️ ${product} purchase failed via ${provider}`,
+    shell({
+      heading: `⚠️ ${product} purchase failed`,
+      preheader: `A purchase via ${provider} just failed — customer's wallet was refunded automatically.`,
+      bodyHtml:
+        p(`A purchase via <strong>${escapeHtml(provider)}</strong> just failed. The customer's wallet was refunded automatically, so this needs your attention, not theirs.`) +
+        ul([
+          `Product: ${escapeHtml(product)}`,
+          `Reference: ${escapeHtml(reference) || "unknown"}`,
+          `User: ${escapeHtml(uid) || "unknown"}`,
+          `Provider error: ${escapeHtml(rawMessage)}`,
+        ]) +
+        p("Further failures on this provider in the next 15 minutes won't trigger another email — check Admin → Cron Jobs & Logs for the full history.") +
+        p("— FanFi System"),
+    })
+  );
+}

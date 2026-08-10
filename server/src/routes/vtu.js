@@ -14,6 +14,7 @@ import { previewCoupon, recordRedemption } from "../services/coupons.js";
 import { getAirtimeRate, resolveDataPlanPrice, listDataCatalog } from "../services/maskawasubPricing.js";
 import { resolveEffectivePrice, isApprovedApiDeveloper } from "../services/developerPricing.js";
 import { safeCheckAndUnlock } from "../services/growthEngine.js";
+import { reportPurchaseFailure } from "../services/purchaseAlerts.js";
 import { User } from "../models/User.js";
 import { Transaction } from "../models/Transaction.js";
 import { KycSubmission } from "../models/KycSubmission.js";
@@ -87,11 +88,25 @@ async function requireBalanceAndPin(uid, chargeAmount, pin, settings) {
   return user;
 }
 
+// The message shown to the customer on ANY provider-side purchase failure —
+// deliberately generic. Maskawasub/VTpass errors routinely say things a
+// customer has no business seeing (FanFi's own wholesale balance, internal
+// plan/refill ids, etc. — see the 2026-08-08 conversation this was built
+// from) and, worse, are easy to misread as being about the CUSTOMER's own
+// wallet ("Insufficient balance") when they're actually about FanFi's
+// provider account. The real detail still reaches the admin — see
+// reportPurchaseFailure below — just never the customer.
+const GENERIC_PURCHASE_FAILURE_MESSAGE =
+  "We couldn't complete this purchase right now. Your wallet has already been refunded — please try again in a few minutes, or contact support if this keeps happening.";
+
 // Debits atomically first (closing the double-spend race a post-purchase
 // debit would leave open — see requireBalanceAndPin above), then attempts
-// the Maskawasub purchase. On failure, refunds the debit and rethrows so the
-// route's existing catch/next(err) handling is unchanged.
-async function debitThenPurchase(uid, amount, ref, title, category, meta, purchase) {
+// the Maskawasub/VTpass purchase. On failure, refunds the debit, reports the
+// real provider error to the admin (SystemLog + throttled email — never to
+// the customer), and throws a sanitized error so the route's existing
+// catch/next(err) handling sees a safe, generic message instead of whatever
+// the provider actually said.
+async function debitThenPurchase(uid, amount, ref, title, category, meta, purchase, provider) {
   await debitWallet(uid, amount, ref, title, category, meta);
   try {
     const result = await purchase();
@@ -101,7 +116,11 @@ async function debitThenPurchase(uid, amount, ref, title, category, meta, purcha
     await creditWallet(uid, amount, ref + "_refund", `Refund: failed ${title}`, "↩️", {
       reason: "vtu_purchase_failed",
     });
-    throw err;
+    reportPurchaseFailure({
+      provider, product: title, uid, reference: ref,
+      rawMessage: err.publicMessage || err.message || "Unknown error",
+    });
+    throw new ApiError(502, GENERIC_PURCHASE_FAILURE_MESSAGE);
   }
 }
 
@@ -298,7 +317,8 @@ router.post(
         title,
         "📱",
         { network, phone, amount, buyingPrice, sellingPrice: chargeAmount },
-        () => maskawasubBuyAirtime({ network: networkId, mobile_number: phone, amount })
+        () => maskawasubBuyAirtime({ network: networkId, mobile_number: phone, amount }),
+        "maskawasub"
       );
 
       await Transaction.updateOne(
@@ -363,7 +383,8 @@ router.post(
         title,
         "📶",
         { network, phone, variationCode, buyingPrice: priced.buyingPrice, sellingPrice: priced.sellingPrice },
-        () => maskawasubBuyData({ network: networkId, mobile_number: phone, plan: planId })
+        () => maskawasubBuyData({ network: networkId, mobile_number: phone, plan: planId }),
+        "maskawasub"
       );
 
       await Transaction.updateOne(
@@ -489,7 +510,7 @@ router.post(
         : { provider, billType, smartCardNumber, accountName: accountName || null, buyingPrice, sellingPrice };
 
       const purchaseRes = await debitThenPurchase(
-        req.uid, chargeAmount, ref, `${provider} ${billType}`, category, meta, purchaseCall
+        req.uid, chargeAmount, ref, `${provider} ${billType}`, category, meta, purchaseCall, "vtpass"
       );
 
       const transactionDetails = purchaseRes?.content?.transactions;
@@ -584,7 +605,8 @@ router.post(
           vtpassPay({
             request_id: ref, serviceID, variation_code: variationCode, phone: user.phone,
             ...(serviceID === "jamb" ? { billersCode: profileId, amount: priced.buyingPrice } : { quantity: 1 }),
-          })
+          }),
+        "vtpass"
       );
 
       // WAEC: purchased_code is a pipe-separated string ("Serial No:X, pin:
