@@ -32,6 +32,22 @@ router.get("/", requireAuth, async (req, res, next) => {
     const referrals = await Referral.find({ referrerUid: req.uid }).sort({ createdAt: -1 }).lean();
     const rewardedReferrals = referrals.filter((r) => r.rewardStatus === "paid");
 
+    // Same AIR/DATA/BILL/EXAM debit-prefix convention growthEngine.js's
+    // `purchaseMade` unlock condition already uses — just scoped to after
+    // unlock instead of "ever", so BonusModal.jsx's "spend it" reminder can
+    // stop nagging once the user has actually done that. `bonus.purchaseMade`
+    // itself can't be reused here — it's usually satisfied by the purchase
+    // that UNLOCKED the bonus, not one made afterward.
+    const hasSpentSinceUnlock =
+      bonus?.status === "unlocked" && bonus.unlockedAt
+        ? await Transaction.exists({
+            userId: user._id,
+            type: "debit",
+            reference: { $regex: /^(AIR|DATA|BILL|EXAM)-/ },
+            createdAt: { $gte: bonus.unlockedAt },
+          })
+        : false;
+
     res.json({
       welcomeBonus: {
         enabled: !!settings.welcomeBonus?.enabled,
@@ -54,6 +70,7 @@ router.get("/", requireAuth, async (req, res, next) => {
                 ? new Date(bonus.conditionsMetAt.getTime() + (settings.welcomeBonus?.holdDays || 0) * 86400000)
                 : null,
               unlockedAt: bonus.unlockedAt,
+              hasSpentSinceUnlock: !!hasSpentSinceUnlock,
             }
           : null,
       },

@@ -44,7 +44,10 @@ function getBonusModalVariant(welcomeBonus) {
   if (bonus.status === "pending") {
     return sessionStorage.getItem("fanfi_bonus_modal_seen_pending") ? null : "pending";
   }
-  if (bonus.status === "unlocked" && bonus.unlockedAt) {
+  // Once the user has actually spent since unlock, the reminder has done its
+  // job — stop nagging for the rest of the countdown window instead of
+  // continuing to prompt someone who already did what it asked.
+  if (bonus.status === "unlocked" && bonus.unlockedAt && !bonus.hasSpentSinceUnlock) {
     const daysSince = (Date.now() - new Date(bonus.unlockedAt).getTime()) / 86400000;
     const withinWindow = daysSince < (welcomeBonus.consumeWithinDays || 0);
     if (withinWindow) return sessionStorage.getItem("fanfi_bonus_modal_seen_unlocked") ? null : "unlocked";
