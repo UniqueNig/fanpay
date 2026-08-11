@@ -1,18 +1,36 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import DashboardLayout from "../components/DashboardLayout";
 import PinConfirmModal from "../components/PinConfirmModal";
 import ProviderCustomerCare from "../components/ProviderCustomerCare";
+import BeneficiaryChips from "../components/BeneficiaryChips";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../api";
 import { BILL_TYPES, formatNaira } from "../utils/helpers";
 import { FiCheckCircle, FiAlertCircle, FiLoader, FiClock } from "react-icons/fi";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useLocation } from "react-router-dom";
 
 const Bills = () => {
   const { user, userData, fetchUserData } = useAuth();
   const navigate = useNavigate();
-  const [selectedType, setSelectedType] = useState(null);
-  const [form, setForm] = useState({ provider: "", meterNumber: "", amount: "", meterType: "prepaid", phone: "" });
+  const location = useLocation();
+  const repeat = location.state?.repeat;
+  const repeatPlanApplied = useRef(false);
+  const [selectedType, setSelectedType] = useState(() => {
+    if (repeat?.type === "cable" || repeat?.type === "electricity") {
+      return BILL_TYPES.find((bt) => bt.id === repeat.type) || null;
+    }
+    return null;
+  });
+  const [form, setForm] = useState(() => ({
+    provider: repeat?.provider || "",
+    meterNumber: repeat?.meterNumber || repeat?.smartCardNumber || "",
+    amount: repeat?.amount ? String(repeat.amount) : "",
+    meterType: repeat?.meterType || "prepaid",
+    phone: "",
+  }));
+  const [saveBeneficiary, setSaveBeneficiary] = useState(false);
+  const [beneficiaryLabel, setBeneficiaryLabel] = useState("");
+  const [beneficiaryRefresh, setBeneficiaryRefresh] = useState(0);
   const [success, setSuccess] = useState(false);
   const [successData, setSuccessData] = useState(null);
   const [paidAmount, setPaidAmount] = useState(0);
@@ -84,6 +102,22 @@ const Bills = () => {
       .catch(() => setPlansError("Could not load bouquets. Try again."))
       .finally(() => setPlansLoading(false));
   }, [isCable, form.provider]);
+
+  // "Repeat this purchase" prefill (TransactionDetailModal.jsx) for cable —
+  // provider/smartcard number are set synchronously in useState above, but
+  // the bouquet can only be matched once cablePlans has actually loaded for
+  // that provider (fetched by the effect just above, which itself resets
+  // selectedPlan to null on every load — this runs after, on the same
+  // dependency, to fill it back in with the repeated bouquet).
+  useEffect(() => {
+    if (!repeat?.variationCode || repeatPlanApplied.current || cablePlans.length === 0) return;
+    const match = cablePlans.find((p) => p.variation_code === repeat.variationCode);
+    if (match) {
+      setSelectedPlan(match);
+      repeatPlanApplied.current = true;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cablePlans]);
 
   // Confirms the smartcard is a real active subscription and shows the
   // account holder's name before payment — same trust pattern as resolving
@@ -180,6 +214,20 @@ const Bills = () => {
         pin,
       });
       await fetchUserData(user.uid);
+
+      // Fire-and-forget, same reasoning as Recharge.jsx — a failed save
+      // shouldn't undo a purchase that already succeeded.
+      if (saveBeneficiary) {
+        api
+          .post("/beneficiaries", {
+            type: isCable ? "cable" : "electricity",
+            label: beneficiaryLabel.trim() || form.meterNumber,
+            provider: form.provider,
+            ...(isCable ? { smartCardNumber: form.meterNumber } : { meterNumber: form.meterNumber, meterType: form.meterType }),
+          })
+          .catch(() => {});
+      }
+
       setSuccessData(result);
       setPaidAmount(result.amountCharged ?? amt);
       setShowPinModal(false);
@@ -198,6 +246,8 @@ const Bills = () => {
     setSelectedType(null); setForm({ provider: "", meterNumber: "", amount: "", meterType: "prepaid", phone: userData?.phone || "" }); setError("");
     setSelectedPlan(null); setCablePlans([]);
     setCableVerify(null); setElecVerify(null); setCouponCode("");
+    if (saveBeneficiary) setBeneficiaryRefresh((n) => n + 1);
+    setSaveBeneficiary(false); setBeneficiaryLabel("");
   };
 
   return (
@@ -337,8 +387,37 @@ const Bills = () => {
                     <label className="text-ink/80 font-dm text-sm font-medium mb-2 block">
                       {selectedType.id === "electricity" ? "Meter Number" : selectedType.id === "cable" ? "Smart Card / IUC Number" : "Account / Customer ID"}
                     </label>
+                    {(isCable || isElectricity) && (
+                      <BeneficiaryChips
+                        type={isCable ? "cable" : "electricity"}
+                        refreshKey={beneficiaryRefresh}
+                        selectedKey={null}
+                        onSelect={(b) => setForm((p) => ({
+                          ...p,
+                          provider: b.provider,
+                          meterNumber: b.smartCardNumber || b.meterNumber,
+                          meterType: b.meterType || p.meterType,
+                        }))}
+                      />
+                    )}
                     <input type="text" value={form.meterNumber} onChange={handleChange("meterNumber")}
                       className="input-field-light text-base" placeholder="Enter your number" required />
+                    {form.provider && form.meterNumber.length >= 10 && (
+                      <div className="flex items-center gap-2 mt-2.5">
+                        <label className="flex items-center gap-2 cursor-pointer select-none shrink-0">
+                          <input type="checkbox" checked={saveBeneficiary}
+                            onChange={(e) => setSaveBeneficiary(e.target.checked)}
+                            className="w-4 h-4 rounded accent-iris" />
+                          <span className="text-ink/50 font-dm text-xs whitespace-nowrap">Save this number</span>
+                        </label>
+                        {saveBeneficiary && (
+                          <input type="text" value={beneficiaryLabel}
+                            onChange={(e) => setBeneficiaryLabel(e.target.value)}
+                            placeholder="Nickname" maxLength={40}
+                            className="input-field-light text-xs py-1.5 px-2.5 flex-1 min-w-0" />
+                        )}
+                      </div>
+                    )}
                     {isCable && form.meterNumber.length >= 10 && (
                       verifyLoading ? (
                         <p className="text-ink/40 font-dm text-xs mt-2">Verifying smartcard...</p>

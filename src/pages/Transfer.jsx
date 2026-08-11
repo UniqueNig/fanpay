@@ -30,6 +30,28 @@ const Transfer = () => {
     api.get("/pricing").then((res) => setPricing(res.pricing)).catch(() => {});
   }, []);
 
+  // "Repeat this transfer" prefill (TransactionDetailModal.jsx navigates here
+  // with `state: { repeat }`) — still lands on step 1, not step 2/3, so the
+  // account name gets re-verified through the normal flow rather than
+  // trusting a stale name from the past transaction.
+  useEffect(() => {
+    const r = location.state?.repeat;
+    if (!r) return;
+    if (r.mode === "bank") {
+      const bank = BANKS.find((b) => b.code === r.bankCode);
+      setMode("bank");
+      setForm((p) => ({
+        ...p, bank: bank?.name || "", bankCode: r.bankCode || "",
+        accountNumber: r.accountNumber || "", amount: r.amount ? String(r.amount) : "", narration: r.narration || "",
+      }));
+      setBankSearch(bank?.name || "");
+    } else {
+      setMode("fanfi");
+      setForm((p) => ({ ...p, accountNumber: r.accountNumber || "", amount: r.amount ? String(r.amount) : "", narration: r.narration || "" }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const amt = parseFloat(form.amount) || 0;
   const fee = isBank && pricing ? pricing.transferFeeFlat + amt * (pricing.transferFeePercent / 100) : 0;
   const total = amt + fee;

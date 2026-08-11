@@ -1,16 +1,18 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import DashboardLayout from "../components/DashboardLayout";
 import PinConfirmModal from "../components/PinConfirmModal";
 import UssdCodes from "../components/UssdCodes";
+import BeneficiaryChips from "../components/BeneficiaryChips";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../api";
 import { RECHARGE_NETWORKS, RECHARGE_AMOUNTS, formatNaira } from "../utils/helpers";
 import { FiCheckCircle, FiAlertCircle, FiLoader } from "react-icons/fi";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 
 const Recharge = () => {
   const { user, userData, fetchUserData } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const [network, setNetwork] = useState(null);
   const [phone, setPhone] = useState("");
@@ -18,7 +20,8 @@ const Recharge = () => {
   const [customAmount, setCustomAmount] = useState("");
   // Preset via ?type=airtime|data — the Dashboard/Sidebar link straight into
   // one or the other instead of always landing on airtime and making the
-  // user click again.
+  // user click again. A "Repeat" tap from TransactionDetailModal overrides
+  // this via location.state.repeat.type, applied in the prefill effect below.
   const [type, setType] = useState(searchParams.get("type") === "data" ? "data" : "airtime");
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -32,7 +35,13 @@ const Recharge = () => {
   const [pinError, setPinError] = useState("");
   const [pricing, setPricing] = useState(null);
   const [extraNetworks, setExtraNetworks] = useState([]);
+  const [saveBeneficiary, setSaveBeneficiary] = useState(false);
+  const [beneficiaryLabel, setBeneficiaryLabel] = useState("");
+  const [beneficiaryRefresh, setBeneficiaryRefresh] = useState(0);
   const balance = userData?.balance ?? 0;
+  const repeat = location.state?.repeat;
+  const repeatNetworkApplied = useRef(false);
+  const repeatPlanApplied = useRef(false);
 
   useEffect(() => {
     api.get("/pricing").then((res) => setPricing(res.pricing)).catch(() => {});
@@ -53,6 +62,33 @@ const Recharge = () => {
   useEffect(() => {
     if (network && !networks.some((n) => n.id === network.id)) setNetwork(null);
   }, [type, extraNetworks]);
+
+  // "Repeat this purchase" prefill (TransactionDetailModal.jsx navigates here
+  // with `state: { repeat }`). Phone/amount apply immediately; network needs
+  // the networks list resolved first (static + admin-added, fetched above),
+  // so it's a separate effect gated by a ref — without the ref, re-running
+  // whenever `networks` changes (e.g. switching type) would keep forcing the
+  // repeated network back even after the user picks a different one by hand.
+  useEffect(() => {
+    if (!repeat) return;
+    setType(repeat.type === "data" ? "data" : "airtime");
+    if (repeat.phone) setPhone(repeat.phone);
+    if (repeat.type === "airtime" && repeat.amount) {
+      if (RECHARGE_AMOUNTS.includes(repeat.amount)) setAmount(String(repeat.amount));
+      else { setAmount("custom"); setCustomAmount(String(repeat.amount)); }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!repeat?.network || repeatNetworkApplied.current || networks.length === 0) return;
+    const match = networks.find((n) => n.id === repeat.network);
+    if (match) {
+      setNetwork(match);
+      repeatNetworkApplied.current = true;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [networks.length]);
 
   // Data bundles have fixed Maskawasub-defined prices, so the "amount" for a
   // data purchase comes from whichever plan was picked — and the plans
@@ -93,6 +129,19 @@ const Recharge = () => {
       .finally(() => setPlansLoading(false));
   }, [type, network]);
 
+  // Second half of the data-repeat prefill above — runs once dataPlans has
+  // actually loaded for the resolved network.
+  useEffect(() => {
+    if (!repeat?.variationCode || repeatPlanApplied.current || dataPlans.length === 0) return;
+    const match = dataPlans.find((p) => p.variation_code === repeat.variationCode);
+    if (match) {
+      setSelectedPlan(match);
+      setPlanType(match.plan_type || null);
+      repeatPlanApplied.current = true;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataPlans]);
+
   // Distinct plan types this network actually offers (SME, GIFTING,
   // CORPORATE GIFTING, etc) — order of first appearance, not alphabetical,
   // so the most common ones (usually SME) land first.
@@ -129,6 +178,16 @@ const Recharge = () => {
 
       await api.post(path, payload);
       await fetchUserData(user.uid);
+
+      // Fire-and-forget — a failed save shouldn't undo a purchase that
+      // already succeeded, and services/beneficiaries.js dedupes on the
+      // server anyway if this number was already saved.
+      if (saveBeneficiary) {
+        api
+          .post("/beneficiaries", { type: "phone", label: beneficiaryLabel.trim() || phone, network: network.id, phone })
+          .catch(() => {});
+      }
+
       setShowPinModal(false);
       setSuccess(true);
     } catch (err) {
@@ -144,6 +203,8 @@ const Recharge = () => {
     setSuccess(false); setNetwork(null); setPhone("");
     setAmount(""); setCustomAmount(""); setError("");
     setSelectedPlan(null); setDataPlans([]); setPlanType(null);
+    if (saveBeneficiary) setBeneficiaryRefresh((n) => n + 1);
+    setSaveBeneficiary(false); setBeneficiaryLabel("");
   };
 
   const pinSummary = type === "airtime"
@@ -245,8 +306,34 @@ const Recharge = () => {
               {/* Phone */}
               <div>
                 <label className="text-ink/80 font-dm text-sm font-medium mb-2 block">Phone Number</label>
+                <BeneficiaryChips
+                  type="phone"
+                  refreshKey={beneficiaryRefresh}
+                  selectedKey={null}
+                  onSelect={(b) => {
+                    setPhone(b.phone);
+                    const match = networks.find((n) => n.id === b.network);
+                    if (match) setNetwork(match);
+                  }}
+                />
                 <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
                   className="input-field-light text-base" placeholder="08012345678" maxLength={11} required />
+                {phone.length >= 10 && network && (
+                  <div className="flex items-center gap-2 mt-2.5">
+                    <label className="flex items-center gap-2 cursor-pointer select-none shrink-0">
+                      <input type="checkbox" checked={saveBeneficiary}
+                        onChange={(e) => setSaveBeneficiary(e.target.checked)}
+                        className="w-4 h-4 rounded accent-iris" />
+                      <span className="text-ink/50 font-dm text-xs whitespace-nowrap">Save this number</span>
+                    </label>
+                    {saveBeneficiary && (
+                      <input type="text" value={beneficiaryLabel}
+                        onChange={(e) => setBeneficiaryLabel(e.target.value)}
+                        placeholder="Nickname (e.g. Mum)" maxLength={40}
+                        className="input-field-light text-xs py-1.5 px-2.5 flex-1 min-w-0" />
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Amount presets (airtime) / real Maskawasub plans (data) */}

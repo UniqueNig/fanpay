@@ -1,10 +1,20 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import DashboardLayout from "../components/DashboardLayout";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { api } from "../api";
-import { FiAlertTriangle, FiLock, FiKey, FiCheck } from "react-icons/fi";
+import { FiAlertTriangle, FiLock, FiKey, FiCheck, FiUsers, FiTrash2 } from "react-icons/fi";
+
+const BENEFICIARY_TYPE_LABEL = { phone: "Airtime & Data", electricity: "Electricity", cable: "Cable TV", transfer: "Transfers" };
+
+function beneficiaryDetail(b) {
+  if (b.type === "phone") return `${b.network?.toUpperCase() || ""} · ${b.phone}`;
+  if (b.type === "electricity") return `${b.provider} · ${b.meterNumber}`;
+  if (b.type === "cable") return `${b.provider} · ${b.smartCardNumber}`;
+  if (b.type === "transfer") return `${b.accountName ? b.accountName + " · " : ""}${b.accountNumber}`;
+  return "";
+}
 
 const Settings = () => {
   const { user, userData, logout, fetchUserData } = useAuth();
@@ -21,6 +31,21 @@ const Settings = () => {
   const [phoneSaving, setPhoneSaving] = useState(false);
   const [phoneSaved, setPhoneSaved] = useState(false);
   const [phoneError, setPhoneError] = useState("");
+  const [beneficiaries, setBeneficiaries] = useState([]);
+  const [beneficiariesLoading, setBeneficiariesLoading] = useState(true);
+
+  useEffect(() => {
+    api.get("/beneficiaries").then((res) => setBeneficiaries(res.beneficiaries || [])).catch(() => {}).finally(() => setBeneficiariesLoading(false));
+  }, []);
+
+  const handleDeleteBeneficiary = async (id) => {
+    setBeneficiaries((prev) => prev.filter((b) => b.id !== id));
+    try {
+      await api.delete(`/beneficiaries/${id}`);
+    } catch (err) {
+      showToast(err.message || "Could not remove beneficiary.", "error");
+    }
+  };
 
   const handleSavePhone = async () => {
     setPhoneSaving(true);
@@ -131,6 +156,40 @@ const Settings = () => {
               )
             )}
           </div>
+        </div>
+
+        <div className="card-flat p-6 mb-6">
+          <div className="flex items-center gap-2 mb-3">
+            <FiUsers className="text-iris" size={16} />
+            <h2 className="font-syne font-semibold text-ink text-sm">Saved Beneficiaries</h2>
+          </div>
+          {beneficiariesLoading ? (
+            <p className="text-ink/40 font-dm text-sm">Loading...</p>
+          ) : beneficiaries.length === 0 ? (
+            <p className="text-ink/40 font-dm text-sm">
+              Numbers you save while buying airtime, data, electricity, or cable show up here.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {beneficiaries.map((b) => (
+                <div key={b.id} className="flex items-center justify-between gap-3 bg-surface border border-line rounded-xl px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-ink font-dm text-sm font-medium truncate">{b.label}</p>
+                    <p className="text-ink/40 font-dm text-xs truncate">
+                      {BENEFICIARY_TYPE_LABEL[b.type]} · {beneficiaryDetail(b)}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => handleDeleteBeneficiary(b.id)}
+                    className="text-ink/30 hover:text-red-400 shrink-0 p-1.5"
+                    aria-label={`Remove ${b.label}`}
+                  >
+                    <FiTrash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="card-flat p-6 border border-red-500/20">

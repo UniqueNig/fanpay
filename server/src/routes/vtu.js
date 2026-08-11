@@ -502,12 +502,17 @@ router.post(
 
       const category = billType === "electricity" ? "⚡" : "📺";
 
+      // meterType/variationCode below aren't shown on the receipt for their
+      // own sake — they're what lets a "repeat this purchase" action (see
+      // TransactionDetailModal.jsx) restore the exact same meter type /
+      // bouquet instead of only the number, which was previously all that
+      // was stored.
       const meta = billType === "electricity"
         ? {
-            provider, billType, meterNumber, accountName: accountName || null,
+            provider, billType, meterNumber, meterType: meterType || "prepaid", accountName: accountName || null,
             amount: faceValue, fee, couponCode: couponResult ? couponResult.coupon.code : null, couponDiscount: discount,
           }
-        : { provider, billType, smartCardNumber, accountName: accountName || null, buyingPrice, sellingPrice };
+        : { provider, billType, smartCardNumber, variationCode, accountName: accountName || null, buyingPrice, sellingPrice };
 
       const purchaseRes = await debitThenPurchase(
         req.uid, chargeAmount, ref, `${provider} ${billType}`, category, meta, purchaseCall, "vtpass"

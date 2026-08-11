@@ -296,7 +296,7 @@ const Dashboard = () => {
         </div>
       </div>
 
-      {selected && <TransactionDetailModal transaction={selected} onClose={() => setSelected(null)} />}
+      {selected && <TransactionDetailModal transaction={selected} onClose={() => setSelected(null)} allowRepeat />}
       {activeModal === "announcement" && (
         <AnnouncementModal title={announcement.title} body={announcement.body} onDismiss={dismissAnnouncement} />
       )}

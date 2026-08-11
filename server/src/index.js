@@ -67,6 +67,7 @@ import publicApiPlansRouter from "./routes/publicApi/plans.js";
 import adminDeveloperPlatformRouter from "./routes/adminDeveloperPlatform.js";
 import rewardsRouter from "./routes/rewards.js";
 import announcementRouter from "./routes/announcement.js";
+import beneficiariesRouter from "./routes/beneficiaries.js";
 
 const app = express();
 
@@ -101,6 +102,7 @@ const apiLimiter = rateLimit({ windowMs: 60_000, max: 30 });
 app.use("/api/users", apiLimiter, usersRouter);
 app.use("/api/rewards", apiLimiter, rewardsRouter);
 app.use("/api/announcement", apiLimiter, announcementRouter);
+app.use("/api/beneficiaries", apiLimiter, beneficiariesRouter);
 app.use("/api/deposits", apiLimiter, depositsRouter);
 app.use("/api/transfers", apiLimiter, transfersRouter);
 app.use("/api/wallet-transfers", apiLimiter, walletTransfersRouter);

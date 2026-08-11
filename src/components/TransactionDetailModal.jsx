@@ -1,8 +1,45 @@
 import React, { useRef, useState } from "react";
-import { FiX, FiShare2, FiDownload, FiArrowUpRight, FiArrowDownLeft, FiFlag } from "react-icons/fi";
+import { useNavigate } from "react-router-dom";
+import { FiX, FiShare2, FiDownload, FiArrowUpRight, FiArrowDownLeft, FiFlag, FiRepeat } from "react-icons/fi";
 import { formatNaira, formatDate, formatTime } from "../utils/helpers";
 import { api } from "../api";
 import FanFiLogo from "./FanFiLogo";
+
+// Which page (and prefill) a "Repeat" tap should land on — null for
+// anything not safely repeatable (deposits, bonuses, refunds, WAEC/JAMB
+// which need a freshly-verified profile ID each time). Reads straight off
+// the sanitized transaction object the frontend already gets from GET /me
+// (see server/src/routes/users.js's sanitizeMeta) — same category emoji
+// convention used everywhere else in this app to tell purchase types apart.
+function getRepeatTarget(tx) {
+  if (tx.type !== "debit") return null;
+  switch (tx.category) {
+    case "📱":
+      return tx.network && tx.phone
+        ? { path: "/recharge", state: { repeat: { type: "airtime", network: tx.network, phone: tx.phone, amount: tx.amount } } }
+        : null;
+    case "📶":
+      return tx.network && tx.phone && tx.variationCode
+        ? { path: "/recharge", state: { repeat: { type: "data", network: tx.network, phone: tx.phone, variationCode: tx.variationCode } } }
+        : null;
+    case "⚡":
+      return tx.provider && tx.meterNumber
+        ? { path: "/bills", state: { repeat: { type: "electricity", provider: tx.provider, meterNumber: tx.meterNumber, meterType: tx.meterType, amount: tx.amount } } }
+        : null;
+    case "📺":
+      return tx.provider && tx.smartCardNumber
+        ? { path: "/bills", state: { repeat: { type: "cable", provider: tx.provider, smartCardNumber: tx.smartCardNumber, variationCode: tx.variationCode } } }
+        : null;
+    case "↗️":
+      if (tx.recipientAccountNumber)
+        return { path: "/transfer", state: { repeat: { mode: "fanfi", accountNumber: tx.recipientAccountNumber, amount: tx.amount, narration: tx.narration } } };
+      if (tx.accountNumber && tx.bank)
+        return { path: "/transfer", state: { repeat: { mode: "bank", accountNumber: tx.accountNumber, bankCode: tx.bank, amount: tx.amount, narration: tx.narration } } };
+      return null;
+    default:
+      return null;
+  }
+}
 
 // Fields already shown elsewhere in the receipt, or internal-only — hidden
 // from the generic "extra details" list so it doesn't look redundant/noisy.
@@ -28,7 +65,13 @@ const LABELS = {
 
 const toLabel = (key) => LABELS[key] || key.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase());
 
-const TransactionDetailModal = ({ transaction, onClose }) => {
+// `allowRepeat` defaults off — this modal is also used in the admin panel
+// (AdminTransactions.jsx, AdminUserDetail.jsx) to inspect a CUSTOMER's
+// transaction, where a "Repeat" button would try to re-run their purchase
+// against the logged-in ADMIN's own wallet/PIN, not the customer's. Only the
+// two genuine end-user contexts (Dashboard.jsx, Transactions.jsx) opt in.
+const TransactionDetailModal = ({ transaction, onClose, allowRepeat = false }) => {
+  const navigate = useNavigate();
   const receiptRef = useRef(null);
   const [sharing, setSharing] = useState(false);
   const [shareError, setShareError] = useState("");
@@ -40,6 +83,12 @@ const TransactionDetailModal = ({ transaction, onClose }) => {
 
   if (!transaction) return null;
   const tx = transaction;
+  const repeatTarget = allowRepeat ? getRepeatTarget(tx) : null;
+
+  const handleRepeat = () => {
+    onClose();
+    navigate(repeatTarget.path, { state: repeatTarget.state });
+  };
 
   const extraEntries = Object.entries(tx).filter(
     ([key, val]) => !HIDDEN_KEYS.has(key) && val !== null && val !== undefined && val !== ""
@@ -175,6 +224,15 @@ const TransactionDetailModal = ({ transaction, onClose }) => {
             {navigator.share ? <FiShare2 size={15} /> : <FiDownload size={15} />}
             {sharing ? "Generating..." : navigator.share ? "Share Receipt" : "Download Receipt"}
           </button>
+
+          {repeatTarget && (
+            <button
+              onClick={handleRepeat}
+              className="w-full flex items-center justify-center gap-2 border border-iris/25 hover:bg-iris/10 text-iris font-dm text-sm font-medium rounded-xl py-3 mt-2.5"
+            >
+              <FiRepeat size={15} /> Repeat This Transaction
+            </button>
+          )}
 
           {reportSuccess ? (
             <p className="text-iris font-dm text-xs text-center mt-4">

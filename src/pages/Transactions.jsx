@@ -78,7 +78,7 @@ const Transactions = () => {
         </div>
       </div>
 
-      {selected && <TransactionDetailModal transaction={selected} onClose={() => setSelected(null)} />}
+      {selected && <TransactionDetailModal transaction={selected} onClose={() => setSelected(null)} allowRepeat />}
     </DashboardLayout>
   );
 };

@@ -90,6 +90,7 @@ router.post(
       // sender only, on top of what arrives at the destination bank.
       await debitWallet(user.uid, totalCharge, transferRef, `Transfer to ${accountName}`, "↗️", {
         bank: bankCode,
+        accountNumber,
         accountName,
         narration: narration || "Transfer",
         recipientCode: recipient.recipient_code,
