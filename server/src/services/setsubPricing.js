@@ -23,12 +23,21 @@ async function backfillApiPrice(row) {
   return row;
 }
 
+// Cable's default margin — a flat ₦20 over Setsub's own price, added the
+// moment a plan is FIRST seeded (never touched again after that; an admin
+// can still override sellingPrice per plan from the Pricing Catalog page
+// same as always). Exam (WAEC/JAMB) keeps selling at cost until an admin
+// sets a margin — this constant is deliberately cable-only, not applied via
+// the shared getOrSyncPlanPrice's `category` param for exam rows.
+export const CABLE_MARKUP = 20;
+
 async function getOrSyncPlanPrice(category, serviceID, variationCode, label, liveAmount) {
   const existing = await ProductPrice.findOne({ serviceID, key: variationCode });
   if (existing) return backfillApiPrice(existing);
+  const sellingPrice = category === "cable" ? liveAmount + CABLE_MARKUP : liveAmount;
   return ProductPrice.create({
     category, serviceID, key: variationCode, label,
-    buyingPrice: liveAmount, sellingPrice: liveAmount, apiPrice: liveAmount,
+    buyingPrice: liveAmount, sellingPrice, apiPrice: liveAmount,
   });
 }
 
