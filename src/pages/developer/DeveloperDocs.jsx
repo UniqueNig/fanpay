@@ -50,6 +50,7 @@ const TOC = [
   { id: "sandbox-vs-live", label: "Sandbox vs. Live" },
   { id: "sandbox-balance", label: "Sandbox Balance" },
   { id: "simulating", label: "Simulating Outcomes" },
+  { id: "test-data", label: "Test Data" },
   { id: "rate-limits", label: "Rate Limits" },
   { id: "errors", label: "Errors" },
   { id: "airtime", label: "Airtime" },
@@ -159,6 +160,24 @@ const DeveloperDocs = () => (
           Electricity and cable's <em>verify</em> endpoints also accept <Code>?simulate=failed</Code> as a query param, to test
           your "invalid meter/smartcard number" handling without needing a real one — any other value (or omitting it) fabricates
           a plausible test customer instead, since sandbox has no real numbers to check against.
+        </p>
+      </Section>
+
+      <Section id="test-data" title="Test Data">
+        <p className="text-ink/60 font-dm text-sm">
+          There's no fixed list of magic phone/meter/card numbers to look up — in sandbox, <strong>any realistically-formatted
+          number works</strong>, for every service. Verify and purchase calls fabricate a plausible response for whatever you
+          send; the <Code>simulate</Code> field above is what actually controls the outcome, not the number itself. Anything
+          you make up, as long as it's the right length, is fine to reuse across every example on this page.
+        </p>
+        <CodeBlock>{`phone (airtime, data)               08012345678         — any 10-11 digit number
+meterNumber (electricity)           12345678011         — any number, any length works in sandbox
+smartCardNumber (cable)             1212121212          — any number, any length works in sandbox
+WAEC / JAMB                         no number needed — just a valid variationCode from GET /exam-plans`}</CodeBlock>
+        <p className="text-ink/60 font-dm text-sm">
+          <strong>This is sandbox-only.</strong> A live key hits the real network — a made-up meter or smartcard number will
+          genuinely fail verification there, the same way it would on FanFi's own consumer app. Don't carry a sandbox test
+          number into a live integration expecting it to work.
         </p>
       </Section>
 
