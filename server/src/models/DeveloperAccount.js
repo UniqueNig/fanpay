@@ -17,9 +17,18 @@ const developerAccountSchema = new mongoose.Schema(
     // live-mode keys are gated behind this, approved/suspended from the
     // admin Developer Platform page.
     status: { type: String, enum: ["pending", "approved", "suspended"], default: "pending" },
-    // No separate API balance — live-mode purchases debit the developer's
-    // own User.balance directly (services/apiPurchase.js), a deliberate
-    // choice to avoid a second balance with no funding flow of its own.
+    // No separate LIVE API balance — live-mode purchases still debit the
+    // developer's own User.balance directly (services/apiPurchase.js), a
+    // deliberate choice to avoid a second real-money balance with no
+    // funding flow of its own. Sandbox is different: it was previously
+    // balance-less entirely (every sandbox call skipped the check), which
+    // meant a developer could never realistically test an
+    // insufficient-balance error path. ₦500,000 of pure test money,
+    // decremented/credited by sandbox purchases (never touches
+    // User.balance) — resettable by the developer themselves from
+    // DeveloperPortal.jsx, since it's fake money with no real funding
+    // source to run out of.
+    sandboxBalance: { type: Number, default: 500_000 },
     webhookUrl: { type: String, default: null },
     webhookSecret: { type: String, default: null },
   },

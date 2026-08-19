@@ -64,6 +64,9 @@ import developerAccountsRouter from "./routes/publicApi/developerAccounts.js";
 import publicApiAirtimeRouter from "./routes/publicApi/airtime.js";
 import publicApiDataRouter from "./routes/publicApi/data.js";
 import publicApiPlansRouter from "./routes/publicApi/plans.js";
+import publicApiBillRouter from "./routes/publicApi/bill.js";
+import publicApiExamRouter from "./routes/publicApi/exam.js";
+import publicApiTransactionsRouter from "./routes/publicApi/transactions.js";
 import adminDeveloperPlatformRouter from "./routes/adminDeveloperPlatform.js";
 import rewardsRouter from "./routes/rewards.js";
 import announcementRouter from "./routes/announcement.js";
@@ -128,6 +131,9 @@ const publicApiLimiter = rateLimit({ windowMs: 60_000, max: 60 });
 app.use("/api/v1", publicApiLimiter, publicApiAirtimeRouter);
 app.use("/api/v1", publicApiLimiter, publicApiDataRouter);
 app.use("/api/v1", publicApiLimiter, publicApiPlansRouter);
+app.use("/api/v1", publicApiLimiter, publicApiBillRouter);
+app.use("/api/v1", publicApiLimiter, publicApiExamRouter);
+app.use("/api/v1", publicApiLimiter, publicApiTransactionsRouter);
 
 // Tighter limiter than regular API traffic — this is exactly the endpoint a
 // brute-force PIN guesser would hammer, on top of the 5-attempt account lock.

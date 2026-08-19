@@ -5,7 +5,7 @@ import { ApiError } from "../../middleware/errorHandler.js";
 import { setsubBuyAirtime, SETSUB_NETWORKS } from "../../services/setsub.js";
 import { getAirtimeRate } from "../../services/maskawasubPricing.js";
 import { getSettings, assertNotMaintenance, assertServiceEnabled } from "../../services/settings.js";
-import { requireApiKeyAndBalance, debitThenPurchaseApi } from "../../services/apiPurchase.js";
+import { requireApiKeyAndBalance, debitThenPurchaseApi, rejectSimulateOnLive } from "../../services/apiPurchase.js";
 import { sandboxBuyAirtime } from "../../services/sandboxProvider.js";
 import { Transaction } from "../../models/Transaction.js";
 
@@ -29,11 +29,13 @@ router.post(
     body("network").isString().trim().notEmpty(),
     body("phone").isString().trim().isLength({ min: 10, max: 11 }),
     body("amount").isFloat({ gt: 0 }),
+    body("simulate").optional().isIn(["success", "failed", "pending"]),
   ],
   async (req, res, next) => {
     if (!checkValidation(req, res)) return;
     try {
-      const { network, phone, amount } = req.body;
+      const { network, phone, amount, simulate } = req.body;
+      rejectSimulateOnLive(req.apiKey, simulate);
       const networkKey = network.toLowerCase();
       if (!SETSUB_NETWORKS.includes(networkKey)) throw new ApiError(400, `Unknown network: ${network}`);
 
@@ -66,7 +68,7 @@ router.post(
         meta: { network, phone, amount, buyingPrice, sellingPrice: chargeAmount, source: "developer_api", apiKeyId: req.apiKey._id },
         purchase: () =>
           isSandbox
-            ? sandboxBuyAirtime({ network: networkKey, mobile_number: phone, amount })
+            ? sandboxBuyAirtime({ network: networkKey, mobile_number: phone, amount, simulate })
             : setsubBuyAirtime({ network: networkKey, phone_number: phone, amount, requestId: ref }),
       });
 

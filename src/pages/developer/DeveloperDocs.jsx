@@ -24,20 +24,48 @@ const CodeBlock = ({ children }) => {
   );
 };
 
-const Section = ({ title, children }) => (
-  <div className="mb-8">
+const Code = ({ children }) => (
+  <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">{children}</code>
+);
+
+const Section = ({ id, title, children }) => (
+  <div id={id} className="mb-9 scroll-mt-28">
     <h2 className="font-syne font-bold text-ink text-lg mb-3">{title}</h2>
+    <div className="flex flex-col gap-3">{children}</div>
+  </div>
+);
+
+const SubSection = ({ title, children }) => (
+  <div className="mt-2">
+    <h3 className="font-syne font-semibold text-ink text-sm mb-2">{title}</h3>
     <div className="flex flex-col gap-3">{children}</div>
   </div>
 );
 
 const BASE_URL = "https://fanpay-api-iti0.onrender.com/api/v1";
 
+const TOC = [
+  { id: "base-url", label: "Base URL" },
+  { id: "auth", label: "Authentication" },
+  { id: "sandbox-vs-live", label: "Sandbox vs. Live" },
+  { id: "sandbox-balance", label: "Sandbox Balance" },
+  { id: "simulating", label: "Simulating Outcomes" },
+  { id: "rate-limits", label: "Rate Limits" },
+  { id: "errors", label: "Errors" },
+  { id: "airtime", label: "Airtime" },
+  { id: "data", label: "Data" },
+  { id: "electricity", label: "Electricity" },
+  { id: "cable", label: "Cable TV" },
+  { id: "exam", label: "WAEC & JAMB" },
+  { id: "transactions", label: "Checking a Transaction" },
+  { id: "coming-later", label: "Coming Later" },
+];
+
 const DeveloperDocs = () => (
   <div className="bg-surface min-h-screen">
     <SEO
       title="API Documentation"
-      description="Everything needed to call the FanFi purchase API from your own app — authentication, endpoints, and examples."
+      description="Everything needed to call the FanFi purchase API from your own app — authentication, sandbox testing, and every service, with examples."
       path="/developer/docs"
     />
     <Navbar />
@@ -45,53 +73,147 @@ const DeveloperDocs = () => (
       <span className="text-iris font-dm text-sm font-medium tracking-widest uppercase">Developer API</span>
       <h1 className="section-title mt-3 mb-6">API Documentation</h1>
       <p className="text-ink/60 font-dm text-base leading-relaxed mb-8">
-        Everything needed to call the FanFi purchase API from your own app.
+        Airtime, data, electricity, cable TV, and WAEC/JAMB pins — everything needed to call the FanFi purchase API
+        from your own app, test it safely in sandbox first, and go live.
       </p>
 
-      <Section title="Base URL">
+      {/* Table of contents */}
+      <div className="card-flat p-5 mb-10 flex flex-wrap gap-x-4 gap-y-2">
+        {TOC.map((t) => (
+          <a key={t.id} href={`#${t.id}`} className="text-iris/80 hover:text-iris font-dm text-xs">
+            {t.label}
+          </a>
+        ))}
+      </div>
+
+      <Section id="base-url" title="Base URL">
         <p className="text-ink/60 font-dm text-sm">
-          <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">{BASE_URL}</code> in production.
-          Locally, this is <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">http://localhost:4000/api/v1</code> against
+          <Code>{BASE_URL}</Code> in production. Locally, this is <Code>http://localhost:4000/api/v1</Code> against
           a backend you're running yourself.
         </p>
       </Section>
 
-      <Section title="Authentication">
+      <Section id="auth" title="Authentication">
         <p className="text-ink/60 font-dm text-sm">
-          Every request needs an <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">X-Api-Key</code> header.
+          Every request needs an <Code>X-Api-Key</Code> header.
           Generate a key on the <Link to="/developer" className="text-iris hover:underline">Developer API</Link> page — it's shown
-          in full exactly once at creation, so save it immediately.
+          in full exactly once at creation, so save it immediately. There's no username/password or OAuth flow — the key is the whole credential.
         </p>
         <p className="text-ink/60 font-dm text-sm">
-          Keys are prefixed <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">fk_sandbox_...</code> or{" "}
-          <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">fk_live_...</code> so you can tell which
-          environment a key belongs to at a glance.
+          Keys are prefixed <Code>fk_sandbox_...</Code> or <Code>fk_live_...</Code> so you can tell which
+          environment a key belongs to at a glance, and mistakes (a sandbox key pasted into a production deploy) fail loudly
+          instead of quietly doing the wrong thing.
         </p>
         <CodeBlock>{`curl -H "X-Api-Key: fk_sandbox_..." ${BASE_URL}/data-plans/mtn`}</CodeBlock>
       </Section>
 
-      <Section title="Sandbox vs. Live">
+      <Section id="sandbox-vs-live" title="Sandbox vs. Live">
         <p className="text-ink/60 font-dm text-sm">
-          <strong>Sandbox</strong> keys work immediately after you generate one — no approval needed. Purchases return realistic
-          simulated responses and never touch a real network or real money. Use this to build and test your integration.
+          <strong>Sandbox</strong> keys work immediately after you generate one — no approval needed. Purchases never touch a
+          real network or real money, and never touch your actual FanFi wallet either — they spend a separate, fake balance
+          (see below). Build and fully test your integration here first.
         </p>
         <p className="text-ink/60 font-dm text-sm">
-          <strong>Live</strong> keys deliver real airtime/data and debit your actual FanFi wallet balance — the same balance
-          shown on your dashboard, not a separate one. Live keys need approval first; request it from your Developer API page
-          once you've tested against sandbox.
+          <strong>Live</strong> keys deliver the real thing — real airtime, a real electricity token, a real subscription — and
+          debit your actual FanFi wallet balance, the same one shown on your dashboard, not a separate one. A live key needs a
+          website URL on file and admin approval first; request it from your{" "}
+          <Link to="/developer" className="text-iris hover:underline">Developer API</Link> page once you've tested against sandbox.
+        </p>
+        <p className="text-ink/60 font-dm text-sm">
+          One real behavioral difference to design around: live purchases are <strong>asynchronous</strong>. A live response
+          reports <Code>"status": "processing"</Code> immediately, not a final outcome — see{" "}
+          <a href="#transactions" className="text-iris hover:underline">Checking a Transaction</a> for how to find out what actually
+          happened. Sandbox responses are synchronous and immediate (or simulated-pending, if you ask for that — see below), since
+          nothing real is ever in flight.
         </p>
       </Section>
 
-      <Section title="GET /data-plans/:network">
+      <Section id="sandbox-balance" title="Sandbox Balance">
         <p className="text-ink/60 font-dm text-sm">
-          Lists real, currently-priced data plans for a network (<code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">mtn</code>,{" "}
-          <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">airtel</code>,{" "}
-          <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">glo</code>, or{" "}
-          <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">9mobile</code>). Call this before
-          <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs mx-1">POST /data</code>
-          — <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">variationCode</code> must come from here, not be guessed.
+          Every developer account starts with <strong>₦500,000</strong> of pure test money, tracked separately from your real
+          FanFi wallet. Sandbox purchases spend it down like a real balance would — including a genuine{" "}
+          <Code>Insufficient sandbox balance</Code> error if you run it out — so you can actually test that failure path, not
+          just imagine it.
         </p>
-        <CodeBlock>{`GET ${BASE_URL}/data-plans/mtn
+        <p className="text-ink/60 font-dm text-sm">
+          It's fake money with no real funding source, so when you run it down testing: reset it back to ₦500,000 any time from
+          the <Link to="/developer" className="text-iris hover:underline">Developer API</Link> page — self-serve, no admin
+          involved, as many times as you like.
+        </p>
+      </Section>
+
+      <Section id="simulating" title="Simulating Outcomes">
+        <p className="text-ink/60 font-dm text-sm">
+          Every purchase endpoint (never the plan/verify GET endpoints) accepts an optional{" "}
+          <Code>simulate</Code> field, <strong>sandbox keys only</strong> — omit it, or send it with a live key, and it's
+          ignored (GET endpoints) or rejected with a <Code>400</Code> (purchase endpoints, so you find out immediately if a
+          test-only field accidentally shipped to production, rather than it silently doing nothing).
+        </p>
+        <CodeBlock>{`"simulate": "success"   // default if omitted — behaves like a real successful purchase
+"simulate": "failed"    // request is declined, exactly like a real provider failure would be —
+                        // your wallet/sandbox balance is never charged, same as a real decline
+"simulate": "pending"   // request is accepted (money leaves the sandbox balance, same as it
+                        // would for a real "processing" purchase) but never resolves further —
+                        // use this to test how your app behaves while waiting on a result`}</CodeBlock>
+        <p className="text-ink/60 font-dm text-sm">
+          Electricity and cable's <em>verify</em> endpoints also accept <Code>?simulate=failed</Code> as a query param, to test
+          your "invalid meter/smartcard number" handling without needing a real one — any other value (or omitting it) fabricates
+          a plausible test customer instead, since sandbox has no real numbers to check against.
+        </p>
+      </Section>
+
+      <Section id="rate-limits" title="Rate Limits">
+        <p className="text-ink/60 font-dm text-sm">
+          Each key defaults to 30 requests/minute, on top of a 60 requests/minute floor per IP address across all keys. If you
+          need more, mention it when requesting live approval — it's a per-key setting an admin can raise.
+        </p>
+      </Section>
+
+      <Section id="errors" title="Errors">
+        <p className="text-ink/60 font-dm text-sm">Every error is a plain JSON object with an <Code>error</Code> string.</p>
+        <CodeBlock>{`401  Missing, invalid, or revoked API key
+403  Developer account suspended, or a live key used before approval
+400  Insufficient balance (real or sandbox), invalid/missing fields, "simulate" sent on a live key
+404  Transaction reference not found (GET /transactions/:reference)
+502  Upstream delivery failed, or a simulated sandbox failure — nothing was charged`}</CodeBlock>
+        <p className="text-ink/60 font-dm text-sm">
+          A <Code>502</Code> — real or simulated — always means the debit was refunded (live) or never applied (sandbox). You're
+          never left charged for a failed purchase.
+        </p>
+      </Section>
+
+      <Section id="airtime" title="Airtime">
+        <SubSection title="POST /airtime">
+          <CodeBlock>{`POST ${BASE_URL}/airtime
+X-Api-Key: fk_sandbox_...
+Content-Type: application/json
+
+{
+  "network": "mtn",       // mtn | airtel | glo | 9mobile
+  "phone": "08012345678",
+  "amount": 500,          // minimum 100
+  "simulate": "success"   // optional, sandbox only
+}`}</CodeBlock>
+          <CodeBlock>{`200 OK
+{
+  "success": true,
+  "status": "processing",     // live: always "processing" — see Checking a Transaction
+                               // sandbox: "successful" | "processing" | (a 502 if simulate: "failed")
+  "requestId": "1785...",
+  "reference": "AIR-1785...",
+  "amountCharged": 500
+}`}</CodeBlock>
+        </SubSection>
+      </Section>
+
+      <Section id="data" title="Data">
+        <SubSection title="GET /data-plans/:network">
+          <p className="text-ink/60 font-dm text-sm">
+            Lists real, currently-priced data plans for a network (<Code>mtn</Code>, <Code>airtel</Code>, <Code>glo</Code>, or{" "}
+            <Code>9mobile</Code>). Call this before <Code>POST /data</Code> — <Code>variationCode</Code> must come from here,
+            never guessed.
+          </p>
+          <CodeBlock>{`GET ${BASE_URL}/data-plans/mtn
 X-Api-Key: fk_sandbox_...
 
 200 OK
@@ -101,63 +223,191 @@ X-Api-Key: fk_sandbox_...
     ...
   ]
 }`}</CodeBlock>
-      </Section>
-
-      <Section title="POST /airtime">
-        <CodeBlock>{`POST ${BASE_URL}/airtime
+        </SubSection>
+        <SubSection title="POST /data">
+          <CodeBlock>{`POST ${BASE_URL}/data
 X-Api-Key: fk_sandbox_...
 Content-Type: application/json
 
 {
   "network": "mtn",
   "phone": "08012345678",
-  "amount": 500
+  "variationCode": "497",
+  "simulate": "success"   // optional, sandbox only
 }`}</CodeBlock>
-        <p className="text-ink/60 font-dm text-sm">Response (same shape for both sandbox and live):</p>
-        <CodeBlock>{`200 OK
+          <p className="text-ink/60 font-dm text-sm">
+            <Code>amountCharged</Code> is the real, server-resolved price for that plan — never send or trust a client-side
+            amount for data, only the plan's own code. Unlike airtime, a real data purchase reports its actual status
+            immediately (Maskawasub, data's provider, isn't async the way the other services are).
+          </p>
+        </SubSection>
+      </Section>
+
+      <Section id="electricity" title="Electricity">
+        <p className="text-ink/60 font-dm text-sm">
+          Valid <Code>provider</Code> values: <Code>Ikeja Electric</Code>, <Code>Eko Electric</Code>, <Code>Abuja Electric</Code>,{" "}
+          <Code>Kano Electric</Code>, <Code>Enugu Electric</Code>, <Code>Port Harcourt Electric</Code>, <Code>Ibadan Electric</Code>,{" "}
+          <Code>Kaduna Electric</Code>, <Code>Jos Electric</Code>, <Code>Benin Electric</Code>, <Code>Yola Electric</Code>.
+        </p>
+        <SubSection title="GET /verify-electricity/:provider/:meterNumber">
+          <p className="text-ink/60 font-dm text-sm">
+            Confirms a meter is real and returns the account holder's name before you charge anyone — always verify first, and
+            show the confirmed name to your own end user before they pay. Add <Code>?type=postpaid</Code> for a postpaid meter
+            (defaults to prepaid).
+          </p>
+          <CodeBlock>{`GET ${BASE_URL}/verify-electricity/Ikeja%20Electric/12345678901
+X-Api-Key: fk_sandbox_...
+
+200 OK
+{ "customerName": "FanFi Sandbox Tester", "address": "1 Sandbox Close, Lagos" }`}</CodeBlock>
+        </SubSection>
+        <SubSection title="POST /bill (electricity)">
+          <CodeBlock>{`POST ${BASE_URL}/bill
+X-Api-Key: fk_sandbox_...
+Content-Type: application/json
+
+{
+  "billType": "electricity",
+  "provider": "Ikeja Electric",
+  "meterNumber": "12345678901",
+  "meterType": "prepaid",       // or "postpaid"
+  "amount": 2000,                // minimum 1,000
+  "accountName": "Confirmed Name From Verify",   // optional, shown on your own receipt
+  "simulate": "success"          // optional, sandbox only
+}`}</CodeBlock>
+          <CodeBlock>{`200 OK
 {
   "success": true,
-  "status": "successful",
+  "status": "processing",
   "requestId": "1785...",
-  "reference": "AIR-1785...",
-  "amountCharged": 500
+  "reference": "BILL-1785...",
+  "amountCharged": 2000,
+  "electricityToken": null    // populated once the purchase resolves — see Checking a Transaction.
+                               // Real prepaid tokens are NOT guaranteed to be recoverable if this
+                               // comes back null — see Coming Later.
 }`}</CodeBlock>
+        </SubSection>
       </Section>
 
-      <Section title="POST /data">
-        <CodeBlock>{`POST ${BASE_URL}/data
+      <Section id="cable" title="Cable TV">
+        <p className="text-ink/60 font-dm text-sm">
+          Valid <Code>provider</Code> values: <Code>DSTV</Code>, <Code>GOtv</Code>, <Code>StarTimes</Code>.
+        </p>
+        <SubSection title="GET /cable-plans/:provider">
+          <CodeBlock>{`GET ${BASE_URL}/cable-plans/DSTV
+X-Api-Key: fk_sandbox_...
+
+200 OK
+{ "plans": [ { "variationCode": "dstv-padi", "name": "DStv Padi", "amount": 4420 }, ... ] }`}</CodeBlock>
+        </SubSection>
+        <SubSection title="GET /verify-cable/:provider/:smartCardNumber">
+          <CodeBlock>{`GET ${BASE_URL}/verify-cable/DSTV/1212121212
+X-Api-Key: fk_sandbox_...
+
+200 OK
+{ "customerName": "FanFi Sandbox Tester" }`}</CodeBlock>
+        </SubSection>
+        <SubSection title="POST /bill (cable)">
+          <CodeBlock>{`POST ${BASE_URL}/bill
 X-Api-Key: fk_sandbox_...
 Content-Type: application/json
 
 {
-  "network": "mtn",
-  "phone": "08012345678",
-  "variationCode": "497"
+  "billType": "cable",
+  "provider": "DSTV",
+  "smartCardNumber": "1212121212",
+  "variationCode": "dstv-padi",   // from GET /cable-plans, never guessed
+  "accountName": "Confirmed Name From Verify",
+  "simulate": "success"           // optional, sandbox only
+}`}</CodeBlock>
+          <p className="text-ink/60 font-dm text-sm">
+            Same response shape as electricity, minus <Code>electricityToken</Code>. <Code>amountCharged</Code> is the plan's
+            real, server-resolved price — never send a client-side amount for cable.
+          </p>
+        </SubSection>
+      </Section>
+
+      <Section id="exam" title="WAEC & JAMB">
+        <p className="text-ink/60 font-dm text-sm">
+          JAMB pins here are generic e-PINs — no candidate Profile ID needed, unlike some other providers you may have used
+          before.
+        </p>
+        <SubSection title="GET /exam-plans">
+          <CodeBlock>{`GET ${BASE_URL}/exam-plans
+X-Api-Key: fk_sandbox_...
+
+200 OK
+{
+  "plans": [
+    { "serviceID": "waec", "variationCode": "waecdirect", "name": "WASSCE/GCE", "amount": 920 },
+    { "serviceID": "jamb", "variationCode": "utme-no-mock", "name": "UTME PIN (without mock)", "amount": 6220 },
+    ...
+  ]
+}`}</CodeBlock>
+        </SubSection>
+        <SubSection title="POST /exam">
+          <CodeBlock>{`POST ${BASE_URL}/exam
+X-Api-Key: fk_sandbox_...
+Content-Type: application/json
+
+{
+  "serviceID": "waec",         // "waec" or "jamb"
+  "variationCode": "waecdirect",
+  "simulate": "success"        // optional, sandbox only
+}`}</CodeBlock>
+          <CodeBlock>{`200 OK
+{
+  "success": true,
+  "status": "processing",
+  "requestId": "1785...",
+  "reference": "EXAM-1785...",
+  "pin": null,            // populated once resolved — see Checking a Transaction and Coming Later
+  "serialNumber": null,   // WAEC only; always null for JAMB
+  "amountCharged": 920
+}`}</CodeBlock>
+        </SubSection>
+      </Section>
+
+      <Section id="transactions" title="Checking a Transaction">
+        <p className="text-ink/60 font-dm text-sm">
+          Every live purchase (and a sandbox one simulated as <Code>"pending"</Code>) comes back reporting{" "}
+          <Code>"status": "processing"</Code>, not a final outcome — poll this endpoint with the <Code>reference</Code> from
+          the purchase response to find out what actually happened. There's no webhook yet (see Coming Later), so this is
+          currently the only way to know for sure.
+        </p>
+        <CodeBlock>{`GET ${BASE_URL}/transactions/AIR-1785...
+X-Api-Key: fk_sandbox_...
+
+200 OK
+{
+  "reference": "AIR-1785...",
+  "status": "successful",       // or "processing", "failed"
+  "amount": 500,
+  "createdAt": "2026-08-19T12:00:00.000Z",
+  "pin": null,                  // WAEC/JAMB only
+  "serialNumber": null,         // WAEC only
+  "electricityToken": null      // electricity only
 }`}</CodeBlock>
         <p className="text-ink/60 font-dm text-sm">
-          <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">amountCharged</code> is the real, server-resolved
-          price for that plan — never trust or send a client-side amount for data, only the plan's own code.
+          Only returns transactions your own API key created — a reference from another developer's account, or one of your
+          own personal purchases made directly on FanFi's own app, is indistinguishable from a <Code>404</Code>.
         </p>
       </Section>
 
-      <Section title="Errors">
-        <p className="text-ink/60 font-dm text-sm">Every error is a plain JSON object with an <code className="bg-surface border border-line rounded px-1.5 py-0.5 text-xs">error</code> string.</p>
-        <CodeBlock>{`401  Missing, invalid, or revoked API key
-403  Developer account suspended, or a live key used before approval
-400  Insufficient wallet balance, or invalid request fields
-502  Upstream delivery failed — nothing was charged`}</CodeBlock>
-      </Section>
-
-      <Section title="Rate Limits">
-        <p className="text-ink/60 font-dm text-sm">
-          Each key defaults to 30 requests/minute. If you need more, mention it when requesting live approval.
-        </p>
-      </Section>
-
-      <Section title="Coming Later">
+      <Section id="coming-later" title="Coming Later">
         <p className="text-ink/40 font-dm text-sm">
-          Electricity, cable TV, and result-checker PIN endpoints, plus outbound webhooks for async delivery
-          confirmation, aren't available via the API yet — only airtime and data today.
+          Outbound webhooks for async delivery confirmation — polling <a href="#transactions" className="text-iris hover:underline">GET /transactions/:reference</a> is
+          the only option right now.
+        </p>
+        <p className="text-ink/40 font-dm text-sm">
+          A client-supplied idempotency key. Right now, every purchase reference is generated server-side, so a network retry
+          after a timeout — where you genuinely don't know if the first request landed — can create a second, separately-charged
+          purchase. Until this exists: on a suspected timeout, check <Code>GET /transactions/:reference</Code> for a very recent
+          purchase of the same kind before retrying, rather than retrying blind.
+        </p>
+        <p className="text-ink/40 font-dm text-sm">
+          Recoverable electricity tokens and WAEC/JAMB pins for a purchase that came back with a null one — currently, if it's
+          not in the immediate purchase response, there's no confirmed way to fetch it after the fact.
         </p>
       </Section>
     </div>

@@ -40,6 +40,8 @@ const DeveloperPortal = () => {
   const [revokeTarget, setRevokeTarget] = useState(null);
   const [revoking, setRevoking] = useState(false);
 
+  const [resettingSandbox, setResettingSandbox] = useState(false);
+
   const load = async () => {
     setLoading(true);
     setError("");
@@ -115,6 +117,19 @@ const DeveloperPortal = () => {
     setRevoking(false);
   };
 
+  const handleResetSandbox = async () => {
+    setResettingSandbox(true);
+    setError("");
+    try {
+      await api.post("/developer/sandbox/reset", {});
+      showToast("Sandbox balance reset to ₦500,000.", "success");
+      await load();
+    } catch (err) {
+      setError(err.message || "Could not reset sandbox balance.");
+    }
+    setResettingSandbox(false);
+  };
+
   const handleCopy = (text) => {
     navigator.clipboard.writeText(text);
     setCopied(true);
@@ -171,7 +186,7 @@ const DeveloperPortal = () => {
           </div>
         ) : (
           <>
-            <div className="grid sm:grid-cols-2 gap-4 mb-4">
+            <div className="grid sm:grid-cols-3 gap-4 mb-4">
               <div className="card-flat p-5">
                 <p className="text-ink/35 font-dm text-[11px] uppercase mb-1">Account Status</p>
                 <p className={`font-syne font-bold text-lg capitalize ${developer.status === "approved" ? "text-iris" : "text-ink"}`}>
@@ -187,6 +202,17 @@ const DeveloperPortal = () => {
                 <p className="text-ink/35 font-dm text-[11px] uppercase mb-1">Wallet Balance (live purchases)</p>
                 <p className="font-syne font-bold text-lg text-ink">{formatNaira(userData?.balance || 0)}</p>
                 <p className="text-ink/30 font-dm text-[11px] mt-1">Same balance as your FanFi wallet — no separate top-up needed.</p>
+              </div>
+              <div className="card-flat p-5">
+                <p className="text-ink/35 font-dm text-[11px] uppercase mb-1">Sandbox Balance</p>
+                <p className="font-syne font-bold text-lg text-gold">{formatNaira(developer.sandboxBalance ?? 500000)}</p>
+                <button
+                  onClick={handleResetSandbox}
+                  disabled={resettingSandbox}
+                  className="text-iris hover:text-iris/80 font-dm text-[11px] mt-1 disabled:opacity-60"
+                >
+                  {resettingSandbox ? "Resetting..." : "Reset to ₦500,000 →"}
+                </button>
               </div>
             </div>
 

@@ -1,5 +1,6 @@
 import { User } from "../models/User.js";
 import { Transaction } from "../models/Transaction.js";
+import { DeveloperAccount } from "../models/DeveloperAccount.js";
 import { ApiError } from "../middleware/errorHandler.js";
 import { debitWallet, creditWallet } from "./wallet.js";
 
@@ -16,9 +17,11 @@ import { debitWallet, creditWallet } from "./wallet.js";
 // to spend the developer's whole wallet rather than a pre-funded cap —
 // an accepted tradeoff, made explicitly, not an oversight.
 //
-// Sandbox-mode purchases never reach any balance-moving code below — see
+// Sandbox-mode purchases never touch User.balance or a real provider — see
 // debitThenPurchaseApi's sandbox branch, which only ever calls into
-// services/sandboxProvider.js and never touches a real balance.
+// services/sandboxProvider.js and DeveloperAccount.sandboxBalance, a
+// separate pool of pure test money (2026-08-19 — previously sandbox had no
+// balance concept at all, so "insufficient balance" could never be tested).
 
 function isDuplicateKeyError(err) {
   return err && err.code === 11000;
@@ -31,7 +34,8 @@ async function findLinkedUser(developer) {
 }
 
 // Sandbox: log the attempt as a Transaction (for the developer's own usage
-// visibility) but never move any balance — there's nothing real to protect.
+// visibility) but never move any REAL balance — there's nothing real to
+// protect. Idempotent by reference, same as the live path.
 async function recordSandboxTransaction(developer, amount, reference, title, category, meta) {
   const user = await findLinkedUser(developer);
   try {
@@ -41,27 +45,52 @@ async function recordSandboxTransaction(developer, amount, reference, title, cat
   }
 }
 
-// Fast-fail check before attempting a live-mode purchase — sandbox requests
-// skip the balance check entirely (nothing real is being spent).
+// `simulate` is a sandbox-only testing affordance (services/sandboxProvider.js) —
+// a live key sending it almost certainly means a developer forgot to strip
+// it before deploying, which deserves a loud, clear rejection here rather
+// than the field being silently ignored and a real purchase going through
+// when they thought they were still testing.
+export function rejectSimulateOnLive(apiKey, simulate) {
+  if (simulate && apiKey.environment !== "sandbox") {
+    throw new ApiError(400, '"simulate" is only usable with a sandbox API key.');
+  }
+}
+
+// Fast-fail check before attempting a purchase. Sandbox now has its own
+// real (if fake) balance floor — a developer can genuinely run it to zero
+// and see the same "insufficient balance" error live mode would give,
+// instead of sandbox silently allowing infinite spend.
 export async function requireApiKeyAndBalance(apiKey, developer, amount) {
   if (developer.status === "suspended") throw new ApiError(403, "This developer account is suspended.");
-  if (apiKey.environment !== "live") return;
+
+  if (apiKey.environment === "sandbox") {
+    if (developer.sandboxBalance < amount) {
+      throw new ApiError(400, "Insufficient sandbox balance. Reset it from the Developer Portal.");
+    }
+    return;
+  }
 
   const user = await findLinkedUser(developer);
   if (user.suspended) throw new ApiError(403, "This account has been suspended.");
   if (user.balance < amount) throw new ApiError(400, "Insufficient wallet balance.");
 }
 
-// `purchase` is the function that actually calls the provider — either a
-// real one (services/maskawasub.js) for live mode, or a services/sandboxProvider.js
-// mock for sandbox. Sandbox never debits/refunds anything; live mode debits
-// first, then refunds automatically on failure, same ordering as
-// routes/vtu.js's debitThenPurchase and for the same reason (closes the
-// double-spend race a post-purchase debit would leave open).
+// `purchase` is the function that actually "delivers" — either a real
+// provider call (services/setsub.js/maskawasub.js) for live mode, or a
+// services/sandboxProvider.js simulator for sandbox, honoring the request's
+// optional `simulate` field. Live mode debits first, then refunds
+// automatically on failure (same ordering as routes/vtu.js's
+// debitThenPurchase, and for the same reason — closes the double-spend race
+// a post-purchase debit would leave open). Sandbox runs `purchase` FIRST
+// instead: it's fully synchronous and fake, so there's no race to close,
+// and it lets a simulated failure skip touching sandboxBalance entirely
+// rather than debiting then immediately crediting back the same fake money.
 export async function debitThenPurchaseApi({ apiKey, developer, amount, reference, title, category, meta, purchase }) {
   if (apiKey.environment === "sandbox") {
+    const result = await purchase(); // throws on simulate: "failed" — never reaches the lines below
+    await DeveloperAccount.updateOne({ _id: developer._id }, { $inc: { sandboxBalance: -amount } });
     await recordSandboxTransaction(developer, amount, reference, title, category, { ...meta, sandbox: true });
-    return purchase();
+    return result;
   }
 
   await debitWallet(developer.uid, amount, reference, title, category, { ...meta, sandbox: false });

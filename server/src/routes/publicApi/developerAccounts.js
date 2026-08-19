@@ -120,6 +120,24 @@ router.post(
   }
 );
 
+// Sandbox money is fake and has no real funding flow (see
+// models/DeveloperAccount.js) — resetting it back to the starting ₦500,000
+// is the only way to "top up" once a developer has spent it down testing,
+// self-serve, no admin involved (unlike live balance, which is just the
+// developer's real FanFi wallet).
+router.post("/sandbox/reset", requireAuth, async (req, res, next) => {
+  try {
+    const developer = await DeveloperAccount.findOne({ uid: req.uid });
+    if (!developer) throw new ApiError(404, "Register as a developer first.");
+
+    developer.sandboxBalance = 500_000;
+    await developer.save();
+    res.json({ success: true, sandboxBalance: developer.sandboxBalance });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post("/keys/:id/revoke", requireAuth, async (req, res, next) => {
   try {
     const developer = await DeveloperAccount.findOne({ uid: req.uid });

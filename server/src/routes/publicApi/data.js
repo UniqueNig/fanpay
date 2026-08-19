@@ -5,7 +5,7 @@ import { ApiError } from "../../middleware/errorHandler.js";
 import { resolveProviderId, maskawasubBuyData } from "../../services/maskawasub.js";
 import { resolveDataPlanPrice } from "../../services/maskawasubPricing.js";
 import { getSettings, assertNotMaintenance, assertServiceEnabled } from "../../services/settings.js";
-import { requireApiKeyAndBalance, debitThenPurchaseApi } from "../../services/apiPurchase.js";
+import { requireApiKeyAndBalance, debitThenPurchaseApi, rejectSimulateOnLive } from "../../services/apiPurchase.js";
 import { sandboxBuyData } from "../../services/sandboxProvider.js";
 import { Transaction } from "../../models/Transaction.js";
 
@@ -29,11 +29,13 @@ router.post(
     body("network").isString().trim().notEmpty(),
     body("phone").isString().trim().isLength({ min: 10, max: 11 }),
     body("variationCode").isString().trim().notEmpty(),
+    body("simulate").optional().isIn(["success", "failed", "pending"]),
   ],
   async (req, res, next) => {
     if (!checkValidation(req, res)) return;
     try {
-      const { network, phone, variationCode } = req.body;
+      const { network, phone, variationCode, simulate } = req.body;
+      rejectSimulateOnLive(req.apiKey, simulate);
       const networkKey = network.toLowerCase();
       const networkId = await resolveProviderId("network", networkKey);
       if (!networkId) throw new ApiError(400, `Unknown network: ${network}`);
@@ -70,7 +72,7 @@ router.post(
         },
         purchase: () =>
           req.apiKey.environment === "sandbox"
-            ? sandboxBuyData({ network: networkId, mobile_number: phone, plan: planId })
+            ? sandboxBuyData({ network: networkId, mobile_number: phone, plan: planId, simulate })
             : maskawasubBuyData({ network: networkId, mobile_number: phone, plan: planId }),
       });
 
