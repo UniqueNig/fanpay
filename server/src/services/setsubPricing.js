@@ -23,6 +23,28 @@ async function backfillApiPrice(row) {
   return row;
 }
 
+// Setsub bakes its own price straight into the plan name ("GOtv Max
+// N8,500", "Nova (Dish) - 2100 Naira - 1 Month") — harmless on its own, but
+// once cable carries a margin (CABLE_MARKUP below) the name's baked-in
+// number and the real sellingPrice next to it necessarily disagree by
+// exactly that margin forever, which reads to a customer as two
+// conflicting prices on the same row (flagged live, 2026-08-19). Strips
+// both known shapes: a trailing "N<amount>" (DSTV/GOtv) and a mid-string
+// "<amount> Naira" (StarTimes), leaving the rest of the name — including
+// meaningful duration text like "- 1 Month" — intact. Cable-only: WAEC/JAMB
+// package names never carry a price at all, nothing to strip there.
+export function stripPriceFromLabel(label) {
+  if (!label) return label;
+  const cleaned = label
+    .replace(/\s*-?\s*N[\d,]+(\.\d+)?\s*$/i, "")
+    .replace(/\s*[\d,]+(\.\d+)?\s*Naira\s*/gi, " ")
+    .replace(/\s*-\s*-\s*/g, " - ")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[\s-]+|[\s-]+$/g, "")
+    .trim();
+  return cleaned || label; // never hand back an empty name
+}
+
 // Cable's default margin — a flat ₦20 over Setsub's own price, added the
 // moment a plan is FIRST seeded (never touched again after that; an admin
 // can still override sellingPrice per plan from the Pricing Catalog page
@@ -35,8 +57,9 @@ async function getOrSyncPlanPrice(category, serviceID, variationCode, label, liv
   const existing = await ProductPrice.findOne({ serviceID, key: variationCode });
   if (existing) return backfillApiPrice(existing);
   const sellingPrice = category === "cable" ? liveAmount + CABLE_MARKUP : liveAmount;
+  const cleanLabel = category === "cable" ? stripPriceFromLabel(label) : label;
   return ProductPrice.create({
-    category, serviceID, key: variationCode, label,
+    category, serviceID, key: variationCode, label: cleanLabel,
     buyingPrice: liveAmount, sellingPrice, apiPrice: liveAmount,
   });
 }
@@ -70,6 +93,13 @@ export async function resolveSetsubPlanPrice(category, serviceID, variationCode)
 // pricing, seeding anything never touched before. Returns both the live
 // Setsub price and the stored (possibly admin-overridden) price side by
 // side so drift is visible rather than silently overwritten.
+//
+// `label` here is `stored.label` — deliberately NOT `v.name` (Setsub's raw
+// live name). Using the live name would re-introduce Setsub's own baked-in
+// price on every single fetch regardless of what's actually stored,
+// silently undoing stripPriceFromLabel's whole point the moment this ran
+// again — customers (and the admin catalog page, which shares this
+// function) need to see the name FanFi actually uses, not Setsub's.
 export async function listSetsubCatalog(category, serviceID) {
   const live = await fetchLiveVariations(category, serviceID);
   const rows = [];
@@ -80,7 +110,7 @@ export async function listSetsubCatalog(category, serviceID) {
       id: stored._id,
       serviceID,
       variationCode: v.variation_code,
-      label: v.name,
+      label: stored.label,
       liveSetsubPrice: liveAmount,
       buyingPrice: stored.buyingPrice,
       sellingPrice: stored.sellingPrice,
