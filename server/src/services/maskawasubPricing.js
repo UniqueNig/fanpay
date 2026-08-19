@@ -1,9 +1,7 @@
 import { ProductPrice } from "../models/ProductPrice.js";
 import { ApiError } from "../middleware/errorHandler.js";
-import {
-  maskawasubUser, maskawasubDataPlans, maskawasubCablePlans, resolveProviderId,
-  MASKAWASUB_NETWORK, MASKAWASUB_CABLE,
-} from "./maskawasub.js";
+import { maskawasubUser, maskawasubDataPlans, resolveProviderId, MASKAWASUB_NETWORK } from "./maskawasub.js";
+import { setsubAirtimeDiscounts } from "./setsub.js";
 
 // Mirrors productPricing.js's job (authoritative, tamper-proof pricing for
 // purchase routes; a catalog view for the admin pricing page) but adapted to
@@ -103,13 +101,20 @@ async function listManualRows(category, serviceID, seenKeys) {
   }));
 }
 
-// Seeds from Maskawasub's own live percentage table (topuppercentage.<NETWORK>.VTU,
-// e.g. 98 meaning 98% of face value) the first time a network is priced —
-// "sell at cost" until an admin sets a margin, same as VTpass's DEFAULT_AIRTIME_RATE
-// pattern, just seeded from real data instead of a hardcoded 100/100. An
-// admin-registered extra network has no entry in Maskawasub's percentage
-// table (it only covers the 4 it already knows about) — falls back to
-// 100/100 (face value, zero margin) same as any other unconfigured network.
+// Seeds from a live provider rate the first time a network is priced —
+// "sell at cost" until an admin sets a margin, same as VTpass's
+// DEFAULT_AIRTIME_RATE pattern, just seeded from real data instead of a
+// hardcoded 100/100. Once a ProductPrice row exists (which, for the 4 base
+// networks, it already does on any live FanFi deployment), it's read from
+// storage from then on — this live-seed path only ever runs again for a
+// genuinely new network. Sourced from Setsub's own live discounts table
+// (airtime moved off Maskawasub 2026-08-11); `discount` is a % off face
+// value ("2" → FanFi pays 98%) — the same "% of face value" unit
+// Maskawasub's topuppercentage.VTU used before, so rows seeded pre-migration
+// keep meaning exactly what they always did. An admin-registered extra
+// network has no entry in Setsub's discounts table (it only covers the 4 it
+// already knows about) — falls back to 100/100 (face value, zero margin)
+// same as any other unconfigured network.
 export async function getAirtimeRate(networkKey) {
   const existing = await ProductPrice.findOne({ category: "airtime", serviceID: networkKey, key: networkKey });
   if (existing) {
@@ -117,10 +122,10 @@ export async function getAirtimeRate(networkKey) {
     return { buyingPrice: existing.buyingPrice, sellingPrice: existing.sellingPrice, apiPrice: existing.apiPrice };
   }
 
-  const data = await maskawasubUser();
-  const label = NETWORK_LABEL[networkKey];
-  const percent = data?.topuppercentage?.[label]?.VTU ?? 100;
-  const row = await getOrSyncPrice("airtime", networkKey, networkKey, label || networkKey, percent);
+  const discounts = await setsubAirtimeDiscounts();
+  const match = discounts.find((d) => d.network === networkKey);
+  const percent = match ? 100 - parseFloat(match.discount) : 100;
+  const row = await getOrSyncPrice("airtime", networkKey, networkKey, NETWORK_LABEL[networkKey] || networkKey, percent);
   return { buyingPrice: row.buyingPrice, sellingPrice: row.sellingPrice, apiPrice: row.apiPrice };
 }
 
@@ -142,21 +147,6 @@ export async function resolveDataPlanPrice(networkKey, planId) {
   if (!match) throw new ApiError(400, "Unknown or unavailable plan. Please pick again.");
 
   return getOrSyncPrice("data", networkKey, key, `${match.plan} (${match.plan_type})`, parseFloat(match.TopUser_price));
-}
-
-export async function resolveCablePlanPrice(cableKey, planId) {
-  const key = String(planId);
-  const existing = await ProductPrice.findOne({ serviceID: cableKey, key });
-  if (existing) {
-    if (!existing.active) throw new ApiError(400, "This bouquet is currently unavailable.");
-    return existing;
-  }
-
-  const plans = await maskawasubCablePlans(cableKey);
-  const match = plans.find((p) => p.id === Number(planId));
-  if (!match) throw new ApiError(400, "Unknown or unavailable bouquet. Please pick again.");
-
-  return getOrSyncPrice("cable", cableKey, key, match.package, parseFloat(match.plan_amount));
 }
 
 // For the admin pricing page — merges Maskawasub's live plan list with
@@ -184,69 +174,4 @@ export async function listDataCatalog(networkKey) {
   return rows;
 }
 
-export async function listCableCatalog(cableKey) {
-  const plans = await maskawasubCablePlans(cableKey);
-  const entries = plans.map((p) => ({ key: String(p.id), label: p.package, cost: parseFloat(p.plan_amount) }));
-  const priced = await batchSyncPrices("cable", cableKey, entries);
-
-  const rows = plans.map((p) => {
-    const stored = priced.get(String(p.id));
-    return {
-      id: stored._id, serviceID: cableKey, variationCode: String(p.id), label: stored.label,
-      liveMaskawasubPrice: parseFloat(p.plan_amount), buyingPrice: stored.buyingPrice, sellingPrice: stored.sellingPrice, active: stored.active,
-    };
-  });
-  rows.push(...(await listManualRows("cable", cableKey, new Set(plans.map((p) => String(p.id))))));
-  return rows;
-}
-
-// WAEC/NECO result checker PINs — a tiny fixed catalog (2 items, unlike
-// data's 100+ plans), so no need for listManualRows-style handling of plans
-// Maskawasub might drop; the set of exam types itself barely changes.
-// Priced from the /user/ response's `Exam` key ({WAEC:{amount:5050}, ...}),
-// confirmed live (2026-08-01) — the purchase endpoint itself (POST /epin/,
-// body {exam_name}) was only confirmed for its required-field validation,
-// not an actual successful purchase, since testing that would have spent
-// real money. See services/maskawasub.js's maskawasubBuyExamPin.
-//
-// NABTEB is deliberately excluded — Maskawasub's own site marks it "Coming
-// Soon", and a live test confirmed POST /epin/ {exam_name: "NABTEB"} errors
-// (500) even though /user/'s Exam key lists a price for it. Add it back
-// once Maskawasub actually turns it on (an admin can also just re-add it
-// manually via "Add a plan manually by id" in the meantime if it starts
-// working before this gets updated).
-export const EXAM_TYPES = ["WAEC", "NECO"];
-
-export async function resolveExamPrice(examName) {
-  const key = (examName || "").toUpperCase();
-  const existing = await ProductPrice.findOne({ serviceID: "exam", key });
-  if (existing) {
-    if (!existing.active) throw new ApiError(400, "This exam pin is currently unavailable.");
-    return existing;
-  }
-
-  const data = await maskawasubUser();
-  const cost = data?.Exam?.[key]?.amount;
-  if (cost == null) throw new ApiError(400, "Unknown or unavailable exam type.");
-
-  const priced = await batchSyncPrices("exam", "exam", [{ key, label: `${key} Result Checker PIN`, cost }]);
-  return priced.get(key);
-}
-
-export async function listExamCatalog() {
-  const data = await maskawasubUser();
-  const entries = EXAM_TYPES
-    .filter((k) => data?.Exam?.[k]?.amount != null)
-    .map((k) => ({ key: k, label: `${k} Result Checker PIN`, cost: data.Exam[k].amount }));
-  const priced = await batchSyncPrices("exam", "exam", entries);
-
-  return entries.map((e) => {
-    const stored = priced.get(e.key);
-    return {
-      id: stored._id, serviceID: "exam", variationCode: e.key, label: stored.label,
-      liveMaskawasubPrice: e.cost, buyingPrice: stored.buyingPrice, sellingPrice: stored.sellingPrice, active: stored.active,
-    };
-  });
-}
-
-export { MASKAWASUB_NETWORK, MASKAWASUB_CABLE };
+export { MASKAWASUB_NETWORK };

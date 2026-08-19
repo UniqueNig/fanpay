@@ -5,8 +5,8 @@ import { ApiError } from "../middleware/errorHandler.js";
 import { ProductPrice } from "../models/ProductPrice.js";
 import { resolveProviderId, listExtraProviders, MASKAWASUB_NETWORK } from "../services/maskawasub.js";
 import { listDataCatalog, getAirtimeRate } from "../services/maskawasubPricing.js";
-import { resolveVtpassProviderId } from "../services/vtpass.js";
-import { listCatalog } from "../services/productPricing.js";
+import { resolveSetsubProviderId } from "../services/setsub.js";
+import { listSetsubCatalog } from "../services/setsubPricing.js";
 
 const router = Router();
 
@@ -39,13 +39,13 @@ router.get("/data/:network", requireAdmin, async (req, res, next) => {
 
 router.get("/cable/:provider", requireAdmin, async (req, res, next) => {
   try {
-    const serviceID = await resolveVtpassProviderId("cable", req.params.provider);
+    const serviceID = await resolveSetsubProviderId("cable", req.params.provider);
     if (!serviceID) throw new ApiError(400, `Unknown cable provider: ${req.params.provider}`);
-    const rows = await listCatalog("cable", serviceID);
-    // ProductPrice rows are keyed by VTpass's resolved serviceID ("dstv"),
+    const rows = await listSetsubCatalog("cable", serviceID);
+    // ProductPrice rows are keyed by Setsub's resolved serviceID ("dstv"),
     // not the display name in the URL ("DSTV") — returned so the frontend's
     // manual "add a plan" form submits the id that actually matches what
-    // resolvePlanPrice looks up at purchase time, not the display label.
+    // resolveSetsubPlanPrice looks up at purchase time, not the display label.
     res.json({ rows, serviceID });
   } catch (err) {
     next(err);
@@ -54,7 +54,7 @@ router.get("/cable/:provider", requireAdmin, async (req, res, next) => {
 
 router.get("/exam", requireAdmin, async (req, res, next) => {
   try {
-    const [waecRows, jambRows] = await Promise.all([listCatalog("exam", "waec"), listCatalog("exam", "jamb")]);
+    const [waecRows, jambRows] = await Promise.all([listSetsubCatalog("exam", "waec"), listSetsubCatalog("exam", "jamb")]);
     res.json({ rows: [...waecRows, ...jambRows] });
   } catch (err) {
     next(err);

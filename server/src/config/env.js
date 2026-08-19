@@ -45,16 +45,20 @@ export const env = {
   // for accounts that haven't set this up yet.
   anthropicApiKey: process.env.ANTHROPIC_API_KEY,
   anthropicModel: process.env.ANTHROPIC_MODEL || "claude-sonnet-5",
-  // VTpass is back in active use (2026-08-02) — electricity, cable, and WAEC
-  // result-checker purchases now go through it (routes/vtu.js); Maskawasub
-  // is scoped to airtime/data only. Not yet in `required` above because
-  // production (Render) is still only configured with sandbox keys — move
-  // it there once live VTPASS_* keys are set and VTPASS_BASE_URL points at
-  // vtpass.com instead of sandbox.vtpass.com.
-  vtpassApiKey: process.env.VTPASS_API_KEY,
-  vtpassPublicKey: process.env.VTPASS_PUBLIC_KEY,
-  vtpassSecretKey: process.env.VTPASS_SECRET_KEY,
-  vtpassBaseUrl: process.env.VTPASS_BASE_URL || "https://sandbox.vtpass.com/api",
+  // Setsub (2026-08-11) — replaced VTpass for electricity/cable/WAEC/JAMB and
+  // Maskawasub for airtime; data purchases stay on Maskawasub. Login-based
+  // (email/password), not a static API key like the other two providers —
+  // see services/setsub.js for the token-caching login flow. Not in
+  // `required` above — same reasoning as the other VTU providers, the server
+  // should still boot before these are configured.
+  setsubBaseUrl: process.env.SETSUB_BASE_URL || "https://sandbox.setsub.com/api/v1",
+  setsubEmail: process.env.SETSUB_EMAIL,
+  setsubPassword: process.env.SETSUB_PASSWORD,
+  // Setsub's OWN reseller-account transaction PIN (authorizes purchases
+  // against FanFi's Setsub wallet) — unrelated to a FanFi customer's own
+  // PIN, which is verified separately, before this is ever reached (see
+  // routes/vtu.js's requireBalanceAndPin).
+  setsubTransactionPin: process.env.SETSUB_TRANSACTION_PIN,
   // Not in `required` above — missing these should only break KYC uploads
   // (checked lazily in config/cloudinary.js), not take down the whole server
   // on deploy before the operator has had a chance to set them.

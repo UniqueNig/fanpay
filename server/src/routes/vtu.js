@@ -2,11 +2,13 @@ import { Router } from "express";
 import { body, validationResult } from "express-validator";
 import { requireAuth } from "../middleware/auth.js";
 import { ApiError } from "../middleware/errorHandler.js";
+import { maskawasubBuyData, resolveProviderId } from "../services/maskawasub.js";
 import {
-  maskawasubBuyAirtime, maskawasubBuyData, resolveProviderId,
-} from "../services/maskawasub.js";
-import { vtpassPay, vtpassMerchantVerify, resolveVtpassProviderId } from "../services/vtpass.js";
-import { resolvePlanPrice, listCatalog } from "../services/productPricing.js";
+  setsubBuyAirtime, setsubVerifyMeter, setsubPayElectricity,
+  setsubVerifyCable, setsubBuyCable, setsubBuyExamPin,
+  resolveSetsubProviderId, SETSUB_NETWORKS,
+} from "../services/setsub.js";
+import { resolveSetsubPlanPrice, listSetsubCatalog } from "../services/setsubPricing.js";
 import { debitWallet, creditWallet } from "../services/wallet.js";
 import { verifyTransactionPin } from "../services/pin.js";
 import { getSettings, assertNotMaintenance, assertServiceEnabled } from "../services/settings.js";
@@ -160,9 +162,9 @@ router.get("/data-plans/:network", requireAuth, async (req, res, next) => {
 
 router.get("/cable-plans/:provider", requireAuth, async (req, res, next) => {
   try {
-    const serviceID = await resolveVtpassProviderId("cable", req.params.provider);
+    const serviceID = await resolveSetsubProviderId("cable", req.params.provider);
     if (!serviceID) throw new ApiError(400, `Unknown cable provider: ${req.params.provider}`);
-    const rows = await listCatalog("cable", serviceID);
+    const rows = await listSetsubCatalog("cable", serviceID);
     res.json({
       content: {
         varations: rows.filter((r) => r.active).map((r) => ({
@@ -175,15 +177,16 @@ router.get("/cable-plans/:provider", requireAuth, async (req, res, next) => {
   }
 });
 
-// WAEC and JAMB, both via VTpass — NECO isn't offered at all (confirmed
-// against GET /services?identifier=education, 2026-08-02: waec,
-// waec-registration, jamb, no neco). Each row carries its own serviceID
-// since the two need different purchase flows (JAMB needs a Profile ID +
-// verify step first, see /verify-jamb and POST /exam below) — the frontend
-// uses it to decide which flow to run.
+// WAEC and JAMB, both via Setsub now — NECO isn't offered (confirmed against
+// GET /services/waec and /services/jamb, 2026-08-11: no separate NECO
+// endpoint or package exists). Unlike VTpass, Setsub's JAMB purchase is a
+// generic e-PIN with no candidate Profile ID involved at all — so, unlike
+// before, both rows here go through the exact same purchase flow, no
+// serviceID-based branching needed client-side (see the now-removed
+// /verify-jamb route and src/pages/ResultChecker.jsx's simplified flow).
 router.get("/exam-plans", requireAuth, async (req, res, next) => {
   try {
-    const [waecRows, jambRows] = await Promise.all([listCatalog("exam", "waec"), listCatalog("exam", "jamb")]);
+    const [waecRows, jambRows] = await Promise.all([listSetsubCatalog("exam", "waec"), listSetsubCatalog("exam", "jamb")]);
     const rows = [...waecRows, ...jambRows];
     res.json({
       content: {
@@ -200,22 +203,21 @@ router.get("/exam-plans", requireAuth, async (req, res, next) => {
 
 // Confirms the smartcard belongs to a real active subscription and returns
 // the customer's name, so the frontend can show "Paying for: X" before the
-// user confirms.
+// user confirms. Unlike VTpass (HTTP 200 with the failure buried in
+// `content.error`), Setsub genuinely throws (HTTP 422) on an invalid
+// smartcard — services/setsub.js's setsubVerifyCable already turns that into
+// a clean ApiError, so this just lets it propagate to next(err); the
+// frontend's existing `.catch(() => {})` on this call already treats any
+// rejection the same as a null result (see src/pages/Bills.jsx).
 router.get("/verify-cable/:provider/:smartCardNumber", requireAuth, async (req, res, next) => {
   try {
-    const serviceID = await resolveVtpassProviderId("cable", req.params.provider);
+    const serviceID = await resolveSetsubProviderId("cable", req.params.provider);
     if (!serviceID) throw new ApiError(400, `Unknown cable provider: ${req.params.provider}`);
-    const content = await vtpassMerchantVerify({ billersCode: req.params.smartCardNumber, serviceID });
-    // Confirmed live (2026-08-02, real sandbox request): a bad smartcard
-    // returns HTTP 200, code:"000" — the failure only shows up as
-    // content.error ("The Smartcard/Decoder Number you entered may be
-    // invalid..."), not a thrown exception or an `invalid` flag. Success
-    // returns Customer_Name/Status/Due_Date/Customer_Number directly.
-    if (content?.error) return res.json({ customerName: null, status: null, dueDate: null });
+    const content = await setsubVerifyCable({ cable_type: serviceID, card_no: req.params.smartCardNumber });
     res.json({
-      customerName: content?.Customer_Name || null,
-      status: content?.Status || null,
-      dueDate: content?.Due_Date || null,
+      customerName: content?.customer?.Customer_Name || null,
+      status: content?.customer?.Status || null,
+      dueDate: content?.customer?.Due_Date || null,
     });
   } catch (err) {
     next(err);
@@ -226,41 +228,13 @@ router.get("/verify-cable/:provider/:smartCardNumber", requireAuth, async (req, 
 // (prepaid/postpaid) that cable doesn't.
 router.get("/verify-electricity/:provider/:meterNumber", requireAuth, async (req, res, next) => {
   try {
-    const serviceID = await resolveVtpassProviderId("electricity", req.params.provider);
+    const serviceID = await resolveSetsubProviderId("electricity", req.params.provider);
     if (!serviceID) throw new ApiError(400, `Unknown electricity provider: ${req.params.provider}`);
     const type = req.query.type === "postpaid" ? "postpaid" : "prepaid";
-    const content = await vtpassMerchantVerify({
-      billersCode: req.params.meterNumber, serviceID, extra: { type },
-    });
-    // Confirmed live (2026-08-02): a bad meter returns HTTP 200, code:"000",
-    // with content.error set and WrongBillersCode:true — same "200 but
-    // wrapped error" shape as cable, must check content.error explicitly.
-    if (content?.error || content?.WrongBillersCode) return res.json({ customerName: null, address: null });
+    const content = await setsubVerifyMeter({ service_type: serviceID, meter_type: type, meter_no: req.params.meterNumber });
     res.json({
-      customerName: content?.Customer_Name || null,
-      address: content?.Address || null,
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// JAMB PIN vending needs the candidate's own JAMB Profile ID (their
-// e-facility registration id, not a phone/meter/smartcard) confirmed before
-// payment — same trust pattern as electricity/cable. `type` is the chosen
-// variation_code (utme-mock/utme-no-mock); confirmed live (2026-08-02) that
-// VTpass's response for this one includes Customer_Account_Type alongside
-// the usual Customer_Name.
-router.get("/verify-jamb/:profileId", requireAuth, async (req, res, next) => {
-  try {
-    const type = req.query.type === "utme-mock" ? "utme-mock" : "utme-no-mock";
-    const content = await vtpassMerchantVerify({
-      billersCode: req.params.profileId, serviceID: "jamb", extra: { type },
-    });
-    if (content?.error) return res.json({ customerName: null, accountType: null });
-    res.json({
-      customerName: content?.Customer_Name || null,
-      accountType: content?.Customer_Account_Type || null,
+      customerName: content?.customer_name || null,
+      address: content?.address || null,
     });
   } catch (err) {
     next(err);
@@ -281,21 +255,24 @@ router.post(
     try {
       const { network, phone, amount, pin } = req.body;
       const networkKey = network.toLowerCase();
-      const networkId = await resolveProviderId("network", networkKey);
-      if (!networkId) throw new ApiError(400, `Unknown network: ${network}`);
+      // Setsub's `network` field IS FanFi's own key directly (mtn/airtel/
+      // glo/9mobile) — no id-mapping table needed, just a validity check.
+      if (!SETSUB_NETWORKS.includes(networkKey)) throw new ApiError(400, `Unknown network: ${network}`);
 
       const settings = await getSettings();
       assertNotMaintenance(settings);
       assertServiceEnabled(settings, "airtime");
 
-      // Maskawasub sells airtime below face value — that wholesale spread is
-      // the actual source of profit. Rates are configured per network in the
-      // admin Pricing Catalog (services/maskawasubPricing.js), as a percent
-      // of face value, seeded from Maskawasub's own live topuppercentage
-      // table; an unconfigured network defaults to 100/100 (sell at face
-      // value, zero recorded margin). No coupon support — there's no safe
-      // way to cap a further stacked discount without knowing Maskawasub's
-      // real wholesale rate for this account.
+      // Setsub sells airtime below face value — that wholesale spread is the
+      // actual source of profit. Rates are configured per network in the
+      // admin Pricing Catalog (services/maskawasubPricing.js's
+      // getAirtimeRate — name predates this migration, still the right home
+      // since it just reads/seeds a ProductPrice row), as a percent of face
+      // value, seeded from Setsub's own live discounts table; an
+      // unconfigured network defaults to 100/100 (sell at face value, zero
+      // recorded margin). No coupon support — there's no safe way to cap a
+      // further stacked discount without knowing Setsub's real wholesale
+      // rate for this account.
       const rate = await getAirtimeRate(networkKey);
       const buyingPrice = amount * (rate.buyingPrice / 100);
       // Approved live-API developers get the same wholesale-ish rate on
@@ -310,29 +287,25 @@ router.post(
       const ref = "AIR-" + requestId;
       const title = `${network.toUpperCase()} Airtime – ${phone}`;
 
-      const maskawasubRes = await debitThenPurchase(
+      await debitThenPurchase(
         req.uid,
         chargeAmount,
         ref,
         title,
         "📱",
         { network, phone, amount, buyingPrice, sellingPrice: chargeAmount },
-        () => maskawasubBuyAirtime({ network: networkId, mobile_number: phone, amount }),
-        "maskawasub"
+        () => setsubBuyAirtime({ network: networkKey, phone_number: phone, amount, requestId: ref }),
+        "setsub"
       );
 
-      await Transaction.updateOne(
-        { reference: ref },
-        {
-          $set: {
-            "meta.maskawasubId": maskawasubRes?.id,
-            "meta.deliveryStatus": maskawasubRes?.Status,
-            "meta.apiResponse": maskawasubRes?.api_response,
-          },
-        }
-      );
+      // Setsub purchases are always async ("processing", never immediately
+      // "successful" — confirmed live 2026-08-11, see services/setsub.js's
+      // assertSuccess) — jobs/reconcileVtu.js's existing pending-transaction
+      // sweep (same one Maskawasub's cable purchases already rely on)
+      // confirms or refunds this once Setsub actually resolves it.
+      await Transaction.updateOne({ reference: ref }, { $set: { "meta.deliveryStatus": "processing" } });
 
-      res.json({ success: true, status: maskawasubRes?.Status, requestId, reference: ref, amountCharged: chargeAmount });
+      res.json({ success: true, status: "processing", requestId, reference: ref, amountCharged: chargeAmount });
     } catch (err) {
       next(err);
     }
@@ -414,9 +387,11 @@ router.post(
     // Required for electricity (customer types any amount); ignored for
     // cable, which resolves its authoritative price server-side below.
     body("amount").optional().isFloat({ gt: 0 }),
-    // VTpass requires a phone number for bill payments — don't fall back
-    // to the user's profile phone, which may be blank (e.g. Google sign-in
-    // never collects one) and isn't necessarily tied to this meter/card.
+    // Kept as a required field for now even though Setsub's electricity/
+    // cable endpoints don't actually take a phone param (confirmed against
+    // the collection, 2026-08-11 — VTpass did) — harmless to keep collecting
+    // it (still shown on the confirm screen) but it no longer reaches the
+    // provider or gets stored; a real candidate for removal later.
     body("phone").isString().trim().isLength({ min: 10, max: 11 }).withMessage("A valid phone number is required."),
     body("meterNumber").optional().isString().trim(),
     body("smartCardNumber").optional().isString().trim(),
@@ -442,19 +417,20 @@ router.post(
       let chargeAmount, faceValue, couponResult = null, discount = 0, fee = 0, buyingPrice = null, sellingPrice = null;
       let purchaseCall;
 
-      // Generated up front (not after pricing, like before) — VTpass's /pay
-      // requires a unique request_id in the payload itself, unlike
-      // Maskawasub which never needed one. Reused as-is for the internal
-      // transaction reference so there's one id to look up on both sides.
+      // Generated up front (not after pricing) — Setsub's purchase endpoints
+      // require a unique request_id in the payload itself. Reused as-is for
+      // the internal transaction reference so there's one id to look up on
+      // both sides (see services/setsub.js's setsubFindTransaction, which
+      // matches on this exact value).
       const requestId = Date.now().toString();
       const ref = "BILL-" + requestId;
 
       if (billType === "electricity") {
-        const serviceID = await resolveVtpassProviderId("electricity", provider);
+        const serviceID = await resolveSetsubProviderId("electricity", provider);
         if (!serviceID) throw new ApiError(400, `Unknown electricity provider: ${provider}`);
 
         // Electricity keeps the flat additive fee — arbitrary user-typed
-        // amount, no fixed VTpass "plan" to catalog-price like data/cable.
+        // amount, no fixed catalog "plan" to price like cable.
         if (!(amount > 0)) throw new ApiError(400, "A valid amount is required.");
         faceValue = amount;
         // Electricity has no buying/selling spread to give an API developer
@@ -466,35 +442,30 @@ router.post(
         discount = couponResult?.discount || 0;
         chargeAmount = faceValue + fee - discount;
 
-        // VTpass's variation_code for electricity is just "prepaid"/
-        // "postpaid" directly — no MeterType-style value-mapping needed
-        // like Maskawasub required.
         const type = meterType === "postpaid" ? "postpaid" : "prepaid";
         purchaseCall = () =>
-          vtpassPay({
-            request_id: ref, serviceID, billersCode: meterNumber, variation_code: type,
-            amount: faceValue, phone,
+          setsubPayElectricity({
+            service_type: serviceID, meter_type: type, meter_no: meterNumber,
+            amount: faceValue, customer_name: accountName, requestId: ref,
           });
       } else {
-        const serviceID = await resolveVtpassProviderId("cable", provider);
+        const serviceID = await resolveSetsubProviderId("cable", provider);
         if (!serviceID) throw new ApiError(400, `Unknown cable provider: ${provider}`);
         if (!variationCode) throw new ApiError(400, "A bouquet must be selected.");
 
         // Same catalog-based, tamper-proof pricing as data purchases — never
         // trusts a client-supplied amount. No coupon support, same reasoning
-        // as data: no safe cap without knowing VTpass's real rate.
-        // variationCode is a VTpass slug ("dstv-padi"), not a numeric plan
-        // id like Maskawasub used — no Number()/isInteger check needed.
-        const priced = await resolvePlanPrice("cable", serviceID, variationCode);
+        // as data: no safe cap without knowing Setsub's real wholesale rate.
+        const priced = await resolveSetsubPlanPrice("cable", serviceID, variationCode);
         faceValue = priced.buyingPrice;
         chargeAmount = await resolveEffectivePrice(req.uid, priced);
         buyingPrice = priced.buyingPrice;
         sellingPrice = priced.sellingPrice;
 
         purchaseCall = () =>
-          vtpassPay({
-            request_id: ref, serviceID, billersCode: smartCardNumber || meterNumber,
-            variation_code: variationCode, amount: faceValue, phone, subscription_type: "change",
+          setsubBuyCable({
+            cable_type: serviceID, card_no: smartCardNumber || meterNumber,
+            package: variationCode, requestId: ref,
           });
       }
 
@@ -515,30 +486,37 @@ router.post(
         : { provider, billType, smartCardNumber, variationCode, accountName: accountName || null, buyingPrice, sellingPrice };
 
       const purchaseRes = await debitThenPurchase(
-        req.uid, chargeAmount, ref, `${provider} ${billType}`, category, meta, purchaseCall, "vtpass"
+        req.uid, chargeAmount, ref, `${provider} ${billType}`, category, meta, purchaseCall, "setsub"
       );
 
-      const transactionDetails = purchaseRes?.content?.transactions;
-      // Confirmed live (2026-08-02, real sandbox purchase): the electricity
-      // token comes back as top-level `Token`, not nested under content.
-      const electricityToken = purchaseRes?.Token || null;
+      // Best-effort only — confirmed live (2026-08-11) that Setsub's
+      // sandbox purchase response comes back with an empty `data` (no
+      // token/units at all, even for a request that was otherwise
+      // accepted), unlike its own documented example. If production
+      // populates these immediately, they're captured here; if not (same as
+      // sandbox), they stay null and — IMPORTANT, unresolved — there is no
+      // confirmed way to retrieve them afterward either: GET
+      // /user/transactions' rows (see setsubFindTransaction) carry no
+      // token/pin field in the documented or observed shape, only status/
+      // desc/amount. Worth confirming directly with Setsub before relying on
+      // this for real customers — see the 2026-08-11 conversation this was
+      // built from.
+      const electricityToken = purchaseRes?.token || null;
 
-      // Unlike Maskawasub, VTpass's own verify step is reliable (see
-      // /verify-cable and /verify-electricity above), so `accountName` here
-      // is a name the customer actually confirmed before paying — trusted as
-      // the primary source. The purchase response's own name field
-      // (`CustomerName` for electricity, `content.transactions.name` for
-      // cable — both frequently null in sandbox test data) is only a
-      // fallback for the rare case verify was skipped or came back empty.
-      const confirmedName = accountName || purchaseRes?.CustomerName || transactionDetails?.name || null;
+      // Setsub's own verify step (this file's /verify-cable, /verify-
+      // electricity, both backed by setsub.js) is what actually confirmed
+      // this name before payment — trusted as the primary source, same as
+      // the VTpass-era version of this route did.
+      const confirmedName = accountName || null;
 
       await Transaction.updateOne(
         { reference: ref },
         {
           $set: {
-            "meta.vtpassTransactionId": transactionDetails?.transactionId,
-            "meta.deliveryStatus": transactionDetails?.status,
-            "meta.apiResponse": purchaseRes?.response_description,
+            // Always "processing" — Setsub purchases are async by design
+            // (see services/setsub.js's assertSuccess); jobs/reconcileVtu.js
+            // resolves this later via setsubFindTransaction.
+            "meta.deliveryStatus": "processing",
             "meta.electricityToken": electricityToken,
             ...(confirmedName ? { "meta.accountName": confirmedName, "meta.confirmedName": true } : {}),
           },
@@ -548,7 +526,7 @@ router.post(
       if (couponResult) await recordRedemption(couponResult.coupon._id, req.uid, ref);
 
       res.json({
-        success: true, status: transactionDetails?.status, requestId, reference: ref,
+        success: true, status: "processing", requestId, reference: ref,
         electricityToken, confirmedName, amountCharged: chargeAmount,
       });
     } catch (err) {
@@ -559,26 +537,23 @@ router.post(
 
 // WAEC and JAMB — takes both variationCode and serviceID from the
 // /exam-plans list rather than hardcoding either, same pattern cable
-// purchases already use. The two need different payloads: JAMB requires a
-// verified Profile ID (billersCode) the candidate is paying against; WAEC
-// doesn't take one at all. Confirmed live (2026-08-02) that the two also
-// return the purchased PIN in completely different shapes (see the
-// pinCode/serialNumber extraction below).
+// purchases already use. Unlike VTpass, Setsub's JAMB purchase does NOT take
+// a candidate Profile ID at all (confirmed against the Setsub Reseller API
+// collection, 2026-08-11) — it's a generic e-PIN purchase, same shape as
+// WAEC, so there's no more branching between the two here (see
+// src/pages/ResultChecker.jsx for the matching frontend simplification).
 router.post(
   "/exam",
   requireAuth,
   [
     body("serviceID").isIn(["waec", "jamb"]).withMessage("Unknown exam type."),
     body("variationCode").isString().trim().notEmpty().withMessage("Select an exam type."),
-    body("profileId").optional().isString().trim(),
-    body("accountName").optional().isString().trim(),
     PIN_RULE,
   ],
   async (req, res, next) => {
     if (!checkValidation(req, res)) return;
     try {
-      const { serviceID, variationCode, profileId, accountName, pin } = req.body;
-      if (serviceID === "jamb" && !profileId) throw new ApiError(400, "A JAMB Profile ID is required.");
+      const { serviceID, variationCode, pin } = req.body;
 
       const settings = await getSettings();
       assertNotMaintenance(settings);
@@ -586,10 +561,10 @@ router.post(
 
       // Same catalog-based, tamper-proof pricing as data/cable — never
       // trusts a client-supplied amount.
-      const priced = await resolvePlanPrice("exam", serviceID, variationCode);
+      const priced = await resolveSetsubPlanPrice("exam", serviceID, variationCode);
       const chargeAmount = await resolveEffectivePrice(req.uid, priced);
 
-      const user = await requireBalanceAndPin(req.uid, chargeAmount, pin, settings);
+      await requireBalanceAndPin(req.uid, chargeAmount, pin, settings);
 
       const requestId = Date.now().toString();
       const ref = "EXAM-" + requestId;
@@ -601,36 +576,26 @@ router.post(
         ref,
         title,
         "🎓",
-        { examName: priced.label, serviceID, profileId: profileId || null, accountName: accountName || null, buyingPrice: priced.buyingPrice, sellingPrice: priced.sellingPrice },
-        // VTpass requires a phone in the payload for both even though it's
-        // not otherwise used — not collected on this form, so the account's
-        // own profile phone is used. quantity is WAEC-only (JAMB has no
-        // multi-pin concept); billersCode is JAMB-only.
-        () =>
-          vtpassPay({
-            request_id: ref, serviceID, variation_code: variationCode, phone: user.phone,
-            ...(serviceID === "jamb" ? { billersCode: profileId, amount: priced.buyingPrice } : { quantity: 1 }),
-          }),
-        "vtpass"
+        { examName: priced.label, serviceID, buyingPrice: priced.buyingPrice, sellingPrice: priced.sellingPrice },
+        () => setsubBuyExamPin({ exam_type: serviceID, package: variationCode, requestId: ref }),
+        "setsub"
       );
 
-      // WAEC: purchased_code is a pipe-separated string ("Serial No:X, pin:
-      // Y||..."), `cards` is the same data structured as [{Serial, Pin}].
-      // JAMB: no `cards` array at all — the PIN comes back as a top-level
-      // `Pin` string literally prefixed "Pin : ", no serial concept.
-      const pinCode =
-        serviceID === "jamb"
-          ? purchaseRes?.Pin?.replace(/^Pin\s*:\s*/i, "").trim() || null
-          : purchaseRes?.cards?.[0]?.Pin || null;
-      const serialNumber = serviceID === "jamb" ? null : purchaseRes?.cards?.[0]?.Serial || null;
+      // Best-effort only, same caveat as the electricity token above —
+      // confirmed live (2026-08-11) that Setsub's sandbox purchase response
+      // comes back with an empty `data`, so `pin`/`serial` are frequently
+      // null here regardless of whether the purchase itself went through.
+      // No confirmed way to recover them afterward either — worth
+      // confirming directly with Setsub before relying on this.
+      const pinCode = purchaseRes?.pin || null;
+      const serialNumber = purchaseRes?.serial || null;
 
       await Transaction.updateOne(
         { reference: ref },
         {
           $set: {
-            "meta.vtpassTransactionId": purchaseRes?.content?.transactions?.transactionId,
-            "meta.deliveryStatus": purchaseRes?.content?.transactions?.status,
-            "meta.apiResponse": purchaseRes?.purchased_code,
+            // Always "processing" — see the /bill route's identical note.
+            "meta.deliveryStatus": "processing",
             "meta.pin": pinCode,
             "meta.serialNumber": serialNumber,
           },
@@ -638,8 +603,8 @@ router.post(
       );
 
       res.json({
-        success: true, status: purchaseRes?.content?.transactions?.status, requestId, reference: ref,
-        pin: pinCode, serialNumber, apiResponse: purchaseRes?.purchased_code, amountCharged: chargeAmount,
+        success: true, status: "processing", requestId, reference: ref,
+        pin: pinCode, serialNumber, amountCharged: chargeAmount,
       });
     } catch (err) {
       next(err);

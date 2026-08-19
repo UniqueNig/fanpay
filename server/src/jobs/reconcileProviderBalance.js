@@ -1,5 +1,6 @@
 import cron from "node-cron";
 import { maskawasubBalance } from "../services/maskawasub.js";
+import { setsubBalance } from "../services/setsub.js";
 import { ProviderBalanceCheck } from "../models/ProviderBalanceCheck.js";
 import { Transaction } from "../models/Transaction.js";
 import { SystemLog } from "../models/SystemLog.js";
@@ -23,7 +24,7 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 // leaving unexpectedly, not every possible discrepancy.
 const TOLERANCE_NAIRA = 50;
 
-async function checkProvider(provider, getBalance) {
+async function checkProvider(provider, getBalance, referencePattern) {
   const { balance: currentBalance } = await getBalance();
   const existing = await ProviderBalanceCheck.findOne({ provider });
 
@@ -35,16 +36,25 @@ async function checkProvider(provider, getBalance) {
 
   const { lastBalance, lastCheckedAt } = existing;
 
+  // Electricity has no buying/selling spread (face value passes straight
+  // through — see routes/vtu.js's /bill route) so it never sets
+  // meta.buyingPrice the way airtime/data/cable/exam do; it's what FanFi
+  // actually gets charged for that purchase, same role buyingPrice plays
+  // for the others. Falls back to it via $ifNull rather than a separate
+  // matcher so electricity's real cost isn't silently excluded from
+  // Setsub's expected-spend total (it moved here 2026-08-11, alongside
+  // airtime/cable/WAEC/JAMB — Maskawasub's DATA-only pattern never needed
+  // this, every data purchase already sets buyingPrice).
   const [spendAgg] = await Transaction.aggregate([
     {
       $match: {
         type: "debit",
-        reference: { $regex: /^(AIR|DATA)-/ },
+        reference: { $regex: referencePattern },
         createdAt: { $gte: lastCheckedAt },
-        "meta.buyingPrice": { $exists: true },
+        $or: [{ "meta.buyingPrice": { $exists: true } }, { "meta.billType": "electricity" }],
       },
     },
-    { $group: { _id: null, total: { $sum: "$meta.buyingPrice" } } },
+    { $group: { _id: null, total: { $sum: { $ifNull: ["$meta.buyingPrice", "$meta.amount"] } } } },
   ]);
   const expectedSpend = spendAgg?.total || 0;
 
@@ -89,11 +99,20 @@ async function checkProvider(provider, getBalance) {
 
 export function startProviderBalanceReconciliation() {
   cron.schedule("0 * * * *", async () => {
+    // Each provider in its own try/catch — one failing (e.g. Setsub's login
+    // expiring) shouldn't skip checking the other.
     try {
-      await checkProvider("maskawasub", maskawasubBalance);
+      await checkProvider("maskawasub", maskawasubBalance, /^DATA-/);
     } catch (err) {
-      console.error("Provider balance reconciliation failed:", err.message);
-      SystemLog.create({ level: "error", source: "balanceReconciliation", message: err.message }).catch(() => {});
+      console.error("Maskawasub balance reconciliation failed:", err.message);
+      SystemLog.create({ level: "error", source: "balanceReconciliation", message: `maskawasub: ${err.message}` }).catch(() => {});
+    }
+
+    try {
+      await checkProvider("setsub", setsubBalance, /^(AIR|BILL|EXAM)-/);
+    } catch (err) {
+      console.error("Setsub balance reconciliation failed:", err.message);
+      SystemLog.create({ level: "error", source: "balanceReconciliation", message: `setsub: ${err.message}` }).catch(() => {});
     }
   });
 }

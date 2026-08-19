@@ -1,0 +1,83 @@
+import { ProductPrice } from "../models/ProductPrice.js";
+import { ApiError } from "../middleware/errorHandler.js";
+import { setsubCablePrices, setsubWaecPackages, setsubJambPackages } from "./setsub.js";
+
+// Cable/exam (WAEC/JAMB) equivalent of services/productPricing.js, which was
+// built entirely around VTpass's live-variations model — same job
+// (authoritative, tamper-proof pricing for purchase routes; a catalog view
+// for the admin pricing page), same ProductPrice-backed storage, just
+// sourced from Setsub instead (2026-08-11 migration). `serviceID` is
+// Setsub's own slug ("dstv"/"gotv"/"startimes" for cable, "waec"/"jamb" for
+// exam) — the SAME slugs VTpass happened to use for cable, and Setsub's
+// bouquet variation_codes ("dstv-padi" etc) are confirmed identical too
+// (industry-standard VTU codes, not provider-specific) — so any ProductPrice
+// row an admin already priced under VTpass keeps working unchanged; a
+// genuinely new plan just seeds fresh at Setsub's live price, same as any
+// other provider swap.
+
+async function backfillApiPrice(row) {
+  if (row.apiPrice == null) {
+    row.apiPrice = row.buyingPrice;
+    await row.save();
+  }
+  return row;
+}
+
+async function getOrSyncPlanPrice(category, serviceID, variationCode, label, liveAmount) {
+  const existing = await ProductPrice.findOne({ serviceID, key: variationCode });
+  if (existing) return backfillApiPrice(existing);
+  return ProductPrice.create({
+    category, serviceID, key: variationCode, label,
+    buyingPrice: liveAmount, sellingPrice: liveAmount, apiPrice: liveAmount,
+  });
+}
+
+async function fetchLiveVariations(category, serviceID) {
+  if (category === "cable") return setsubCablePrices(serviceID);
+  if (category === "exam") return serviceID === "waec" ? setsubWaecPackages() : setsubJambPackages();
+  throw new Error(`Unknown Setsub pricing category: ${category}`);
+}
+
+// Authoritative price for a single plan purchase — never trusts a
+// client-supplied amount. Checks the stored catalog first; falls back to a
+// live Setsub lookup (and seeds the catalog for next time) if this exact
+// plan has never been touched before. Used by the cable-branch of /bill and
+// by /exam in routes/vtu.js.
+export async function resolveSetsubPlanPrice(category, serviceID, variationCode) {
+  const existing = await ProductPrice.findOne({ serviceID, key: variationCode });
+  if (existing) {
+    if (!existing.active) throw new ApiError(400, "This plan is currently unavailable.");
+    return backfillApiPrice(existing);
+  }
+
+  const live = await fetchLiveVariations(category, serviceID);
+  const match = live.find((v) => v.variation_code === variationCode);
+  if (!match) throw new ApiError(400, "Unknown or unavailable plan. Please pick again.");
+
+  return getOrSyncPlanPrice(category, serviceID, variationCode, match.name, parseFloat(match.variation_amount));
+}
+
+// For the admin catalog page — merges Setsub's live plan list with stored
+// pricing, seeding anything never touched before. Returns both the live
+// Setsub price and the stored (possibly admin-overridden) price side by
+// side so drift is visible rather than silently overwritten.
+export async function listSetsubCatalog(category, serviceID) {
+  const live = await fetchLiveVariations(category, serviceID);
+  const rows = [];
+  for (const v of live) {
+    const liveAmount = parseFloat(v.variation_amount);
+    const stored = await getOrSyncPlanPrice(category, serviceID, v.variation_code, v.name, liveAmount);
+    rows.push({
+      id: stored._id,
+      serviceID,
+      variationCode: v.variation_code,
+      label: v.name,
+      liveSetsubPrice: liveAmount,
+      buyingPrice: stored.buyingPrice,
+      sellingPrice: stored.sellingPrice,
+      apiPrice: stored.apiPrice ?? stored.buyingPrice,
+      active: stored.active,
+    });
+  }
+  return rows;
+}

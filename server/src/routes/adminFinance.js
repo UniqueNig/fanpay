@@ -4,7 +4,7 @@ import { requireAdmin } from "../middleware/requireAdmin.js";
 import { Transaction } from "../models/Transaction.js";
 import { Expense } from "../models/Expense.js";
 import { maskawasubBalance } from "../services/maskawasub.js";
-import { vtpassBalance } from "../services/vtpass.js";
+import { setsubBalance } from "../services/setsub.js";
 import { getPaystackBalance } from "../services/paystack.js";
 
 // Mounted at the same /api/admin base as routes/admin.js — three separate
@@ -148,7 +148,7 @@ router.post(
 router.get("/api-wallet", requireAdmin, async (req, res, next) => {
   const errors = [];
   let maskawasub = null;
-  let vtpass = null;
+  let setsub = null;
   let paystack = null;
 
   try {
@@ -158,9 +158,9 @@ router.get("/api-wallet", requireAdmin, async (req, res, next) => {
   }
 
   try {
-    vtpass = await vtpassBalance();
+    setsub = await setsubBalance();
   } catch (err) {
-    errors.push(`VTpass: ${err.publicMessage || err.message}`);
+    errors.push(`Setsub: ${err.publicMessage || err.message}`);
   }
 
   try {
@@ -169,7 +169,7 @@ router.get("/api-wallet", requireAdmin, async (req, res, next) => {
     errors.push(`Paystack: ${err.publicMessage || err.message}`);
   }
 
-  res.json({ maskawasub, vtpass, paystack, errors });
+  res.json({ maskawasub, setsub, paystack, errors });
 });
 
 export default router;

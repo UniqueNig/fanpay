@@ -2,7 +2,7 @@ import { Router } from "express";
 import { body, validationResult } from "express-validator";
 import { requireApiKey, perKeyLimiter, logApiRequest } from "../../middleware/requireApiKey.js";
 import { ApiError } from "../../middleware/errorHandler.js";
-import { resolveProviderId, maskawasubBuyAirtime } from "../../services/maskawasub.js";
+import { setsubBuyAirtime, SETSUB_NETWORKS } from "../../services/setsub.js";
 import { getAirtimeRate } from "../../services/maskawasubPricing.js";
 import { getSettings, assertNotMaintenance, assertServiceEnabled } from "../../services/settings.js";
 import { requireApiKeyAndBalance, debitThenPurchaseApi } from "../../services/apiPurchase.js";
@@ -35,8 +35,7 @@ router.post(
     try {
       const { network, phone, amount } = req.body;
       const networkKey = network.toLowerCase();
-      const networkId = await resolveProviderId("network", networkKey);
-      if (!networkId) throw new ApiError(400, `Unknown network: ${network}`);
+      if (!SETSUB_NETWORKS.includes(networkKey)) throw new ApiError(400, `Unknown network: ${network}`);
 
       const settings = await getSettings();
       assertNotMaintenance(settings);
@@ -56,6 +55,7 @@ router.post(
       const ref = "AIR-" + requestId;
       const title = `${network.toUpperCase()} Airtime – ${phone} (API)`;
 
+      const isSandbox = req.apiKey.environment === "sandbox";
       const result = await debitThenPurchaseApi({
         apiKey: req.apiKey,
         developer: req.developer,
@@ -65,17 +65,23 @@ router.post(
         category: "📱",
         meta: { network, phone, amount, buyingPrice, sellingPrice: chargeAmount, source: "developer_api", apiKeyId: req.apiKey._id },
         purchase: () =>
-          req.apiKey.environment === "sandbox"
-            ? sandboxBuyAirtime({ network: networkId, mobile_number: phone, amount })
-            : maskawasubBuyAirtime({ network: networkId, mobile_number: phone, amount }),
+          isSandbox
+            ? sandboxBuyAirtime({ network: networkKey, mobile_number: phone, amount })
+            : setsubBuyAirtime({ network: networkKey, phone_number: phone, amount, requestId: ref }),
       });
 
+      // Setsub purchases are always async ("processing", never immediately
+      // "successful" — see services/setsub.js) — jobs/reconcileVtu.js
+      // resolves this later. FanFi's own dev-sandbox simulator (isSandbox)
+      // is immediate, unlike the real Setsub sandbox, so it keeps reporting
+      // its own Status/id/api_response fields as before.
+      const deliveryStatus = isSandbox ? result?.Status : "processing";
       await Transaction.updateOne(
         { reference: ref },
-        { $set: { "meta.providerId": result?.id, "meta.deliveryStatus": result?.Status, "meta.apiResponse": result?.api_response } }
+        { $set: { "meta.providerId": result?.id, "meta.deliveryStatus": deliveryStatus, "meta.apiResponse": result?.api_response } }
       );
 
-      res.json({ success: true, status: result?.Status, requestId, reference: ref, amountCharged: chargeAmount });
+      res.json({ success: true, status: deliveryStatus, requestId, reference: ref, amountCharged: chargeAmount });
     } catch (err) {
       next(err);
     }

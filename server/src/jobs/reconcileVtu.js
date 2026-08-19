@@ -3,13 +3,14 @@ import { Transaction } from "../models/Transaction.js";
 import { User } from "../models/User.js";
 import { creditWallet } from "../services/wallet.js";
 import { maskawasubRequery } from "../services/maskawasub.js";
-import { vtpassRequery } from "../services/vtpass.js";
+import { setsubFindTransaction } from "../services/setsub.js";
 import { SystemLog } from "../models/SystemLog.js";
 
 const PENDING_STATUSES = ["pending", "initiated", "processing"];
-// VTpass uses "delivered" for a completed purchase (confirmed live,
-// 2026-08-02), not Maskawasub's "successful" — both are treated as success
-// here since AIR-/DATA- transactions (still Maskawasub) can report either.
+// VTpass used "delivered" for a completed purchase; Setsub uses
+// "successful" (confirmed against its transaction-list rows, 2026-08-11) —
+// both are kept here since DATA- transactions (still Maskawasub) report
+// "successful" too.
 const SUCCESS_STATUSES = ["successful", "delivered"];
 
 // Refunds the wallet and records the final status — shared by both provider
@@ -32,12 +33,9 @@ async function applyFinalStatus(txn, status) {
 }
 
 // Which Maskawasub endpoint a transaction's status lives at — kept for
-// AIR-/DATA- transactions only now; BILL-/EXAM- moved to VTpass (see
-// reconcileOneVtuTransaction below), which has one generic /requery
-// endpoint regardless of electricity/cable/exam, so no per-kind path
-// lookup is needed for those anymore.
+// DATA- transactions only now (2026-08-11: airtime moved to Setsub
+// alongside electricity/cable/WAEC/JAMB, which already lived there).
 function requeryKindFor(txn) {
-  if (txn.reference.startsWith("AIR-")) return "airtime";
   if (txn.reference.startsWith("DATA-")) return "data";
   return null;
 }
@@ -49,15 +47,28 @@ function requeryKindFor(txn) {
 // either way, just a different trigger. Returns the fresh status, or null if
 // the reference isn't a VTU transaction, has no recorded provider id yet, or
 // is still pending.
+//
+// IMPORTANT, unresolved as of 2026-08-11: Setsub's sandbox transaction list
+// showed `status: "failed"` permanently (never transitioning, over 2 minutes
+// of polling) on every test purchase, while the same row's `desc` field said
+// "Your transaction was successful" — a genuine contradiction, not a timing
+// issue. `status` is trusted here (the semantically real field per Setsub's
+// own data model; `desc` is free text, not meant to be parsed), which is
+// almost certainly correct for real production purchases — but this
+// specific behavior could not be confirmed against sandbox data, since
+// Setsub's own docs say the sandbox "never delivers real value" and may
+// simply never resolve to "successful" by design. Test carefully against a
+// real, small production purchase before fully trusting this path — see the
+// 2026-08-11/19 conversation this was built from.
 export async function reconcileOneVtuTransaction(txn) {
-  // BILL- (electricity/cable) and EXAM- (WAEC) purchases are VTpass now.
-  // Requery there uses the same request_id sent to /pay — which is just
-  // the transaction's own reference (see routes/vtu.js's `ref` variable),
-  // not a separately stored id like Maskawasub needed.
-  if (txn.reference.startsWith("BILL-") || txn.reference.startsWith("EXAM-")) {
-    const result = await vtpassRequery(txn.reference);
-    const status = result?.content?.transactions?.status;
-    if (!status || PENDING_STATUSES.includes(status)) return null; // still pending
+  if (txn.reference.startsWith("AIR-") || txn.reference.startsWith("BILL-") || txn.reference.startsWith("EXAM-")) {
+    // Setsub has no by-id/by-reference GET, only a full transaction list,
+    // matched by request_id — which is just this transaction's own
+    // reference (see routes/vtu.js, which sends it as `request_id` on
+    // every purchase call). See services/setsub.js's setsubFindTransaction.
+    const result = await setsubFindTransaction(txn.reference);
+    const status = result?.status;
+    if (!status || PENDING_STATUSES.includes(status)) return null; // still pending, or not found yet
     await applyFinalStatus(txn, status);
     return status;
   }
