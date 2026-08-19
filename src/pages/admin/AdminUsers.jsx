@@ -138,6 +138,15 @@ const AdminUsers = () => {
                           Suspended
                         </span>
                       )}
+                      {u.isApiUser ? (
+                        <span className="text-[10px] font-dm bg-amber-500/15 text-amber-500 border border-amber-500/25 px-1.5 py-0.5 rounded-full shrink-0">
+                          API
+                        </span>
+                      ) : u.developerStatus ? (
+                        <span className="text-[10px] font-dm bg-ink/5 text-ink/40 border border-line px-1.5 py-0.5 rounded-full shrink-0">
+                          Dev · {u.developerStatus}
+                        </span>
+                      ) : null}
                     </div>
                     <p className="text-ink/35 font-dm text-xs truncate">{u.email}</p>
                   </div>

@@ -6,7 +6,7 @@ import { api } from "../../api";
 import { formatNaira, formatDate, formatTime } from "../../utils/helpers";
 import {
   FiArrowLeft, FiArrowUpRight, FiArrowDownLeft, FiAlertCircle,
-  FiShield, FiShieldOff, FiPlusCircle, FiMinusCircle, FiX, FiCheck,
+  FiShield, FiShieldOff, FiPlusCircle, FiMinusCircle, FiX, FiCheck, FiCode,
 } from "react-icons/fi";
 
 const AdjustModal = ({ type, onClose, onSubmit, submitting }) => {
@@ -194,6 +194,15 @@ const AdminUserDetail = () => {
                           Suspended
                         </span>
                       )}
+                      {user.developer?.isApiUser ? (
+                        <span className="text-[10px] font-dm bg-amber-500/15 text-amber-500 border border-amber-500/25 px-2 py-0.5 rounded-full">
+                          API user
+                        </span>
+                      ) : user.developer ? (
+                        <span className="text-[10px] font-dm bg-ink/5 text-ink/40 border border-line px-2 py-0.5 rounded-full">
+                          Dev · {user.developer.status}
+                        </span>
+                      ) : null}
                     </div>
                     <p className="text-ink/40 font-dm text-sm">{user.email}</p>
                   </div>
@@ -230,6 +239,32 @@ const AdminUserDetail = () => {
                   <p className="text-ink font-dm text-sm">{user.createdAt ? formatDate(user.createdAt) : "—"}</p>
                 </div>
               </div>
+
+              {user.developer && (
+                <div className="flex items-center justify-between gap-3 bg-surface border border-line rounded-xl px-4 py-3 mb-6">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <FiCode className="text-ink/40 shrink-0" size={16} />
+                    <p className="text-ink/60 font-dm text-xs">
+                      Registered developer, account status <span className="text-ink font-medium">{user.developer.status}</span>
+                      {" · "}
+                      {user.developer.liveKeyCount > 0
+                        ? `${user.developer.liveKeyCount} active live key${user.developer.liveKeyCount === 1 ? "" : "s"}`
+                        : "no active live key"}
+                      {" · "}
+                      apiPrice on personal purchases is{" "}
+                      <span className={user.developer.isApiUser ? "text-amber-500 font-medium" : "text-ink/50"}>
+                        {user.developer.isApiUser ? "active" : "not active"}
+                      </span>
+                    </p>
+                  </div>
+                  <Link
+                    to="/admin/developer-platform"
+                    className="text-iris hover:underline font-dm text-xs shrink-0"
+                  >
+                    Manage →
+                  </Link>
+                </div>
+              )}
 
               <div className="flex gap-3">
                 <button

@@ -6,6 +6,8 @@ import { creditWallet, debitWallet } from "../services/wallet.js";
 import { firebaseAuth } from "../config/firebaseAdmin.js";
 import { User } from "../models/User.js";
 import { Transaction } from "../models/Transaction.js";
+import { DeveloperAccount } from "../models/DeveloperAccount.js";
+import { ApiKey } from "../models/ApiKey.js";
 
 const router = Router();
 
@@ -145,8 +147,34 @@ router.get("/users", requireAdmin, async (req, res, next) => {
       .select("uid fullName email phone balance accountNumber createdAt suspended")
       .lean();
 
+    // Same eligibility rule as services/developerPricing.js's
+    // isApprovedApiDeveloper — status "approved" isn't itself enough, an
+    // active live key must also exist, so the badge here matches whether
+    // apiPrice is actually in effect for that user.
+    const developers = await DeveloperAccount.find({ uid: { $in: users.map((u) => u.uid) } })
+      .select("uid status")
+      .lean();
+    const developerByUid = new Map(developers.map((d) => [d.uid, d]));
+    const liveKeys = await ApiKey.find({
+      developerAccountId: { $in: developers.map((d) => d._id) },
+      environment: "live",
+      status: "active",
+    })
+      .select("developerAccountId")
+      .lean();
+    const developerIdsWithLiveKey = new Set(liveKeys.map((k) => k.developerAccountId.toString()));
+
+    const usersWithDeveloperInfo = users.map((u) => {
+      const dev = developerByUid.get(u.uid);
+      return {
+        ...u,
+        developerStatus: dev?.status || null,
+        isApiUser: !!dev && dev.status === "approved" && developerIdsWithLiveKey.has(dev._id.toString()),
+      };
+    });
+
     const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
-    res.json({ users, nextCursor });
+    res.json({ users: usersWithDeveloperInfo, nextCursor });
   } catch (err) {
     next(err);
   }
@@ -159,7 +187,25 @@ router.get("/users/:uid", requireAdmin, async (req, res, next) => {
 
     const transactions = await Transaction.find({ userId: user._id }).sort({ createdAt: -1 }).limit(200).lean();
 
-    res.json({ user: { ...user, transactions: transactions.map(shapeTx) } });
+    const developerAccount = await DeveloperAccount.findOne({ uid: user.uid }).lean();
+    let developer = null;
+    if (developerAccount) {
+      const liveKeyCount = await ApiKey.countDocuments({
+        developerAccountId: developerAccount._id,
+        environment: "live",
+        status: "active",
+      });
+      developer = {
+        id: developerAccount._id,
+        status: developerAccount.status,
+        companyName: developerAccount.companyName,
+        liveKeyCount,
+        // Same eligibility rule as services/developerPricing.js.
+        isApiUser: developerAccount.status === "approved" && liveKeyCount > 0,
+      };
+    }
+
+    res.json({ user: { ...user, transactions: transactions.map(shapeTx), developer } });
   } catch (err) {
     next(err);
   }

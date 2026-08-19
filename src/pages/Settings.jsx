@@ -33,10 +33,23 @@ const Settings = () => {
   const [phoneError, setPhoneError] = useState("");
   const [beneficiaries, setBeneficiaries] = useState([]);
   const [beneficiariesLoading, setBeneficiariesLoading] = useState(true);
+  const [developer, setDeveloper] = useState(null);
+  const [developerHasLiveKey, setDeveloperHasLiveKey] = useState(false);
 
   useEffect(() => {
     api.get("/beneficiaries").then((res) => setBeneficiaries(res.beneficiaries || [])).catch(() => {}).finally(() => setBeneficiariesLoading(false));
+    // 404s for anyone who hasn't registered as a developer — that's the
+    // normal case, so a failed fetch just means "not a developer", no error UI.
+    api
+      .get("/developer/account")
+      .then((res) => {
+        setDeveloper(res.developer || null);
+        setDeveloperHasLiveKey((res.keys || []).some((k) => k.environment === "live" && k.status === "active"));
+      })
+      .catch(() => setDeveloper(null));
   }, []);
+
+  const isApiUser = developer?.status === "approved" && developerHasLiveKey;
 
   const handleDeleteBeneficiary = async (id) => {
     setBeneficiaries((prev) => prev.filter((b) => b.id !== id));
@@ -102,6 +115,23 @@ const Settings = () => {
           <p className="text-ink font-dm text-sm mb-4">{user?.displayName || "—"}</p>
           <p className="text-ink/40 font-dm text-xs uppercase tracking-wider mb-1">Email</p>
           <p className="text-ink font-dm text-sm mb-4">{user?.email}</p>
+          <p className="text-ink/40 font-dm text-xs uppercase tracking-wider mb-1">Account Type</p>
+          <div className="mb-4">
+            {isApiUser ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-dm bg-amber-500/15 text-amber-500 border border-amber-500/25 px-2.5 py-1 rounded-full">
+                API developer — discounted pricing active
+              </span>
+            ) : developer ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-dm bg-ink/5 text-ink/50 border border-line px-2.5 py-1 rounded-full">
+                Developer account · {developer.status}
+                {developer.status === "approved" && !developerHasLiveKey ? " (generate a live key to unlock API pricing)" : ""}
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-xs font-dm bg-ink/5 text-ink/50 border border-line px-2.5 py-1 rounded-full">
+                Normal user
+              </span>
+            )}
+          </div>
           <p className="text-ink/40 font-dm text-xs uppercase tracking-wider mb-1">Phone Number</p>
           <p className="text-ink/35 font-dm text-[11px] mb-2">Required to generate a bank-transfer funding account.</p>
           <div className="flex gap-2">
