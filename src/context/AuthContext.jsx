@@ -117,6 +117,38 @@ export const AuthProvider = ({ children }) => {
     return unsub;
   }, []);
 
+  // Background refresh — balance/data can change from things THIS tab never
+  // triggered (a bank deposit landing via webhook, an admin credit, a
+  // Setsub/Maskawasub purchase confirming asynchronously a few minutes
+  // later) — without this, every page only ever shows what it fetched at
+  // load time, and the only way to see a change is a manual browser
+  // refresh. Polls periodically, and eagerly refetches the moment the tab
+  // regains focus — the single most common real trigger (leave the app to
+  // make a bank transfer, come back) shouldn't need to wait for the next
+  // poll tick. Lives here, not per-page, so every page reading `userData`
+  // benefits automatically.
+  useEffect(() => {
+    if (!user) return;
+
+    const refresh = () => { fetchUserData().catch(() => {}); }; // transient network blip — next tick/focus retries
+
+    const POLL_MS = 30_000;
+    const interval = setInterval(refresh, POLL_MS);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user]);
+
   return (
     <AuthContext.Provider
       value={{
