@@ -5,7 +5,7 @@ import UssdCodes from "../components/UssdCodes";
 import BeneficiaryChips from "../components/BeneficiaryChips";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../api";
-import { RECHARGE_NETWORKS, RECHARGE_AMOUNTS, formatNaira } from "../utils/helpers";
+import { RECHARGE_NETWORKS, RECHARGE_AMOUNTS, AIRTIME_MIN_AMOUNT, formatNaira } from "../utils/helpers";
 import { FiCheckCircle, FiAlertCircle, FiLoader } from "react-icons/fi";
 import { Link, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 
@@ -153,6 +153,10 @@ const Recharge = () => {
     setError("");
     if (!network || !phone || !finalAmount) return;
     if (type === "data" && !selectedPlan) return;
+    if (type === "airtime" && finalAmount < AIRTIME_MIN_AMOUNT) {
+      setError(`Minimum airtime amount is ₦${AIRTIME_MIN_AMOUNT}.`);
+      return;
+    }
     if (totalAmount > balance) {
       setError("Insufficient balance. Please deposit more funds.");
       return;
@@ -339,7 +343,10 @@ const Recharge = () => {
               {/* Amount presets (airtime) / real Maskawasub plans (data) */}
               {type === "airtime" ? (
                 <div>
-                  <label className="text-ink/80 font-dm text-sm font-medium mb-2 block">Amount (₦)</label>
+                  <label className="text-ink/80 font-dm text-sm font-medium mb-2 flex items-baseline justify-between">
+                    <span>Amount (₦)</span>
+                    <span className="text-ink/35 font-normal text-xs">Min. ₦{AIRTIME_MIN_AMOUNT}</span>
+                  </label>
                   <div className="grid grid-cols-3 gap-2 mb-3">
                     {RECHARGE_AMOUNTS.map((a) => (
                       <button key={a} type="button"
@@ -355,7 +362,10 @@ const Recharge = () => {
                   </div>
                   <input type="number" value={customAmount}
                     onChange={(e) => { setCustomAmount(e.target.value); setAmount("custom"); }}
-                    className="input-field-light text-base" placeholder="Or enter custom amount" min="50" />
+                    className="input-field-light text-base" placeholder="Or enter custom amount" min={AIRTIME_MIN_AMOUNT} />
+                  {amount === "custom" && customAmount && parseFloat(customAmount) < AIRTIME_MIN_AMOUNT && (
+                    <p className="text-red-400 font-dm text-xs mt-1.5">Minimum airtime amount is ₦{AIRTIME_MIN_AMOUNT}.</p>
+                  )}
                 </div>
               ) : (
                 <div>
@@ -413,7 +423,7 @@ const Recharge = () => {
               )}
 
               <button type="submit"
-                disabled={loading || !network || !phone || !finalAmount || totalAmount > balance || (type === "data" && !selectedPlan)}
+                disabled={loading || !network || !phone || !finalAmount || totalAmount > balance || (type === "data" && !selectedPlan) || (type === "airtime" && finalAmount < AIRTIME_MIN_AMOUNT)}
                 className="btn-iris flex items-center justify-center gap-2 py-4 text-base disabled:opacity-50 disabled:cursor-not-allowed">
                 {loading ? "Processing..." : `Pay ${finalAmount ? formatNaira(totalAmount) : ""} from Wallet`}
               </button>

@@ -67,6 +67,16 @@ export const RECHARGE_NETWORKS = [
 
 export const RECHARGE_AMOUNTS = [100, 200, 500, 1000, 2000, 5000];
 
+// Provider-enforced (or business-set) floors on a user-typed amount — only
+// airtime and electricity actually let someone type an arbitrary amount;
+// data/cable/WAEC/JAMB are all fixed-price plan picks, so there's nothing to
+// floor there. Airtime's ₦100 is Setsub's own stated minimum; electricity's
+// ₦1,000 is FanFi's own floor (server/src/routes/vtu.js enforces both too —
+// this is duplicated there deliberately, never trust client-side only for
+// money).
+export const AIRTIME_MIN_AMOUNT = 100;
+export const ELECTRICITY_MIN_AMOUNT = 1000;
+
 export const SAVINGS_PLANS = [
   { id: "flexi", name: "Flexi Save", rate: "8%", duration: "Anytime", min: 1000,
     description: "Save anytime, withdraw anytime. Low rate but maximum flexibility." },

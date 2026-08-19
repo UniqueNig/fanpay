@@ -5,7 +5,7 @@ import ProviderCustomerCare from "../components/ProviderCustomerCare";
 import BeneficiaryChips from "../components/BeneficiaryChips";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../api";
-import { BILL_TYPES, formatNaira } from "../utils/helpers";
+import { BILL_TYPES, ELECTRICITY_MIN_AMOUNT, formatNaira } from "../utils/helpers";
 import { FiCheckCircle, FiAlertCircle, FiLoader, FiClock } from "react-icons/fi";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 
@@ -180,6 +180,10 @@ const Bills = () => {
     setError("");
     const amt = isCable ? parseFloat(selectedPlan?.variation_amount || 0) : parseFloat(form.amount);
     if (!amt) return;
+    if (isElectricity && amt < ELECTRICITY_MIN_AMOUNT) {
+      setError(`Minimum electricity amount is ₦${ELECTRICITY_MIN_AMOUNT.toLocaleString()}.`);
+      return;
+    }
     if (!form.phone || form.phone.length < 10) { setError("Enter a valid phone number."); return; }
     if ((isCable || isElectricity) && !verifiedAccountName) {
       setError(`Could not verify this ${isCable ? "smartcard" : "meter"} number. Check it and try again.`);
@@ -492,12 +496,18 @@ const Bills = () => {
                     </div>
                   ) : (
                     <div>
-                      <label className="text-ink/80 font-dm text-sm font-medium mb-2 block">Amount (₦)</label>
+                      <label className="text-ink/80 font-dm text-sm font-medium mb-2 flex items-baseline justify-between">
+                        <span>Amount (₦)</span>
+                        <span className="text-ink/35 font-normal text-xs">Min. ₦{ELECTRICITY_MIN_AMOUNT.toLocaleString()}</span>
+                      </label>
                       <div className="relative">
                         <span className="absolute left-4 top-1/2 -translate-y-1/2 text-ink/60 font-syne font-bold text-base">₦</span>
                         <input type="number" value={form.amount} onChange={handleChange("amount")}
-                          className="input-field-light pl-9 text-base" placeholder="1000" min="500" required />
+                          className="input-field-light pl-9 text-base" placeholder={String(ELECTRICITY_MIN_AMOUNT)} min={ELECTRICITY_MIN_AMOUNT} required />
                       </div>
+                      {form.amount && parseFloat(form.amount) < ELECTRICITY_MIN_AMOUNT && (
+                        <p className="text-red-400 font-dm text-xs mt-1.5">Minimum electricity amount is ₦{ELECTRICITY_MIN_AMOUNT.toLocaleString()}.</p>
+                      )}
                     </div>
                   )}
 
@@ -513,7 +523,7 @@ const Bills = () => {
                     <p className="text-ink/40 font-dm text-xs -mt-1">Fee: {formatNaira(fee)} · Total: {formatNaira(totalAmount)}</p>
                   )}
 
-                  <button type="submit" disabled={loading || !form.provider || !form.phone || (isCable && !selectedPlan) || ((isCable || isElectricity) && !verifiedAccountName)}
+                  <button type="submit" disabled={loading || !form.provider || !form.phone || (isCable && !selectedPlan) || ((isCable || isElectricity) && !verifiedAccountName) || (isElectricity && parseFloat(form.amount || 0) < ELECTRICITY_MIN_AMOUNT)}
                     className="btn-iris mt-2 flex items-center justify-center gap-2 py-4 text-base disabled:opacity-60">
                     {loading ? "Processing..." : `Pay ${displayAmount ? formatNaira(totalAmount) : "Bill"} from Wallet`}
                   </button>

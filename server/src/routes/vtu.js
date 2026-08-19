@@ -26,6 +26,14 @@ const router = Router();
 const PIN_RULE = body("pin").isString().matches(/^\d{4}$/).withMessage("A valid 4-digit PIN is required.");
 const COUPON_RULE = body("couponCode").optional().isString().trim();
 
+// Floors on a user-typed amount — mirrors src/utils/helpers.js's
+// AIRTIME_MIN_AMOUNT/ELECTRICITY_MIN_AMOUNT, enforced here too since the
+// frontend's disabled-Pay-button is a UX nicety, not a real guard (a direct
+// API call bypasses it entirely). Airtime's ₦100 is Setsub's own stated
+// minimum; electricity's ₦1,000 is FanFi's own floor.
+const AIRTIME_MIN_AMOUNT = 100;
+const ELECTRICITY_MIN_AMOUNT = 1000;
+
 // Unverified accounts can hold and receive money freely — the fraud/AML
 // risk is in moving it back out as something resellable (airtime especially),
 // which is exactly what CBN's own tiered-KYC framework caps for bank
@@ -247,7 +255,7 @@ router.post(
   [
     body("network").isString().trim().notEmpty(),
     body("phone").isString().trim().isLength({ min: 10, max: 11 }),
-    body("amount").isFloat({ gt: 0 }),
+    body("amount").isFloat({ min: AIRTIME_MIN_AMOUNT }).withMessage(`Minimum airtime amount is ₦${AIRTIME_MIN_AMOUNT}.`),
     PIN_RULE,
   ],
   async (req, res, next) => {
@@ -431,7 +439,7 @@ router.post(
 
         // Electricity keeps the flat additive fee — arbitrary user-typed
         // amount, no fixed catalog "plan" to price like cable.
-        if (!(amount > 0)) throw new ApiError(400, "A valid amount is required.");
+        if (!(amount >= ELECTRICITY_MIN_AMOUNT)) throw new ApiError(400, `Minimum electricity amount is ₦${ELECTRICITY_MIN_AMOUNT.toLocaleString()}.`);
         faceValue = amount;
         // Electricity has no buying/selling spread to give an API developer
         // a wholesale rate on (face value passes straight through) — this
