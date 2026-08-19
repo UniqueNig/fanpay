@@ -4,7 +4,7 @@ import ConfirmModal from "../../components/ConfirmModal";
 import { useToast } from "../../context/ToastContext";
 import { api } from "../../api";
 import { formatNaira, formatDate } from "../../utils/helpers";
-import { FiAlertCircle, FiTrash2, FiChevronDown, FiChevronUp, FiGlobe } from "react-icons/fi";
+import { FiAlertCircle, FiTrash2, FiChevronDown, FiChevronUp, FiGlobe, FiEdit2, FiCheck, FiX } from "react-icons/fi";
 
 const TABS = ["Developers", "Usage"];
 const STATUS_OPTIONS = ["pending", "approved", "suspended"];
@@ -16,6 +16,32 @@ const DeveloperRow = ({ dev, onStatusChange }) => {
   const [loadingKeys, setLoadingKeys] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState(null);
   const [revoking, setRevoking] = useState(false);
+  const [editingRateLimit, setEditingRateLimit] = useState(null); // key id currently being edited
+  const [rateLimitValue, setRateLimitValue] = useState("");
+  const [savingRateLimit, setSavingRateLimit] = useState(false);
+
+  const startEditRateLimit = (k) => {
+    setEditingRateLimit(k.id);
+    setRateLimitValue(String(k.rateLimitPerMinute));
+  };
+
+  const saveRateLimit = async (id) => {
+    const value = parseInt(rateLimitValue, 10);
+    if (!Number.isInteger(value) || value < 1) {
+      showToast("Enter a whole number of at least 1.", "error");
+      return;
+    }
+    setSavingRateLimit(true);
+    try {
+      await api.post(`/admin/developer-accounts/keys/${id}/rate-limit`, { rateLimitPerMinute: value });
+      setKeys((ks) => ks.map((k) => (k.id === id ? { ...k, rateLimitPerMinute: value } : k)));
+      setEditingRateLimit(null);
+      showToast("Rate limit updated.", "success");
+    } catch (err) {
+      showToast(err.message || "Could not update rate limit.", "error");
+    }
+    setSavingRateLimit(false);
+  };
 
   const toggle = async () => {
     setOpen(!open);
@@ -94,9 +120,32 @@ const DeveloperRow = ({ dev, onStatusChange }) => {
                   <div key={k.id} className={`flex items-center justify-between gap-3 px-3 py-2.5 ${i < keys.length - 1 ? "border-b border-line" : ""} ${k.status === "revoked" ? "opacity-50" : ""}`}>
                     <div className="min-w-0">
                       <p className="text-ink font-dm text-xs font-medium truncate">{k.name || "Unnamed key"} <span className="text-ink/30 font-mono">{k.keyPrefix}</span></p>
-                      <p className={`font-dm text-[11px] capitalize ${awaitingApproval ? "text-yellow-500" : "text-ink/30"}`}>
-                        {k.environment} · {awaitingApproval ? "active, awaiting approval" : k.status} · {k.rateLimitPerMinute}/min
-                      </p>
+                      <div className={`font-dm text-[11px] capitalize flex items-center gap-1.5 ${awaitingApproval ? "text-yellow-500" : "text-ink/30"}`}>
+                        <span>{k.environment} · {awaitingApproval ? "active, awaiting approval" : k.status} ·</span>
+                        {editingRateLimit === k.id ? (
+                          <span className="flex items-center gap-1 normal-case">
+                            <input
+                              type="number"
+                              min="1"
+                              value={rateLimitValue}
+                              onChange={(e) => setRateLimitValue(e.target.value)}
+                              className="input-field-light !w-16 !py-0.5 !px-1.5 text-[11px]"
+                              autoFocus
+                            />
+                            <span>/min</span>
+                            <button onClick={() => saveRateLimit(k.id)} disabled={savingRateLimit} className="text-iris hover:text-iris/80 disabled:opacity-50">
+                              <FiCheck size={12} />
+                            </button>
+                            <button onClick={() => setEditingRateLimit(null)} className="text-ink/40 hover:text-ink">
+                              <FiX size={12} />
+                            </button>
+                          </span>
+                        ) : (
+                          <button onClick={() => startEditRateLimit(k)} className="flex items-center gap-1 normal-case hover:text-iris" title="Change rate limit">
+                            {k.rateLimitPerMinute}/min <FiEdit2 size={10} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     {k.status === "active" && (
                       <button onClick={() => setRevokeTarget(k.id)} className="text-ink/40 hover:text-red-400 shrink-0" title="Revoke">

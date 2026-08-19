@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { body, validationResult } from "express-validator";
 import { requireAdmin } from "../middleware/requireAdmin.js";
 import { ApiError } from "../middleware/errorHandler.js";
 import { DeveloperAccount } from "../models/DeveloperAccount.js";
@@ -77,6 +78,33 @@ router.post("/developer-accounts/:id/status", requireAdmin, async (req, res, nex
     next(err);
   }
 });
+
+// The field existed on ApiKey (default 30, read by middleware/
+// requireApiKey.js's perKeyLimiter) and was already displayed everywhere a
+// key shows up admin-side — but there was never actually a way to CHANGE
+// it, despite DeveloperDocs.jsx telling developers to "mention it when
+// requesting live approval... it's a per-key setting an admin can raise"
+// (2026-08-19 — caught when the docs promised something that didn't exist
+// yet).
+router.post(
+  "/developer-accounts/keys/:id/rate-limit",
+  requireAdmin,
+  [body("rateLimitPerMinute").isInt({ min: 1, max: 10_000 })],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+
+    try {
+      const key = await ApiKey.findById(req.params.id);
+      if (!key) throw new ApiError(404, "API key not found.");
+      key.rateLimitPerMinute = req.body.rateLimitPerMinute;
+      await key.save();
+      res.json({ success: true, rateLimitPerMinute: key.rateLimitPerMinute });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 // Admin-side key revoke — distinct from the developer's own
 // routes/publicApi/developerAccounts.js revoke endpoint (that one scopes to
