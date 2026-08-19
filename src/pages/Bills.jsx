@@ -9,6 +9,28 @@ import { BILL_TYPES, ELECTRICITY_MIN_AMOUNT, formatNaira } from "../utils/helper
 import { FiCheckCircle, FiAlertCircle, FiLoader, FiClock } from "react-icons/fi";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 
+// Setsub's verify endpoints occasionally fail on a genuinely-real number's
+// very first check, then succeed moments later on an identical retry (cause
+// unconfirmed — cold-start latency on Setsub's end is the leading theory,
+// noticed live 2026-08-19) — retried here, silently, before ever showing
+// "could not verify", so a valid smartcard/meter doesn't flash a scary
+// error a user has no way to know is transient. A number that genuinely
+// doesn't exist still fails every attempt and shows the error as before,
+// just a couple seconds later than it used to.
+async function verifyWithRetry(path, isCancelled, attempts = 3, delayMs = 700) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (isCancelled()) return null;
+    try {
+      const res = await api.get(path);
+      if (res.customerName) return res;
+    } catch {
+      // fall through to retry
+    }
+    if (attempt < attempts - 1) await new Promise((r) => setTimeout(r, delayMs));
+  }
+  return null;
+}
+
 const Bills = () => {
   const { user, userData, fetchUserData } = useAuth();
   const navigate = useNavigate();
@@ -139,12 +161,12 @@ const Bills = () => {
     let cancelled = false;
     setVerifyLoading(true);
     setCableVerify(null);
-    const t = setTimeout(() => {
-      api
-        .get(`/vtu/verify-cable/${form.provider}/${form.meterNumber}`)
-        .then((res) => { if (!cancelled && res.customerName) setCableVerify(res); })
-        .catch(() => {})
-        .finally(() => { if (!cancelled) setVerifyLoading(false); });
+    const t = setTimeout(async () => {
+      const res = await verifyWithRetry(`/vtu/verify-cable/${form.provider}/${form.meterNumber}`, () => cancelled);
+      if (!cancelled) {
+        if (res) setCableVerify(res);
+        setVerifyLoading(false);
+      }
     }, 500);
     return () => { cancelled = true; clearTimeout(t); };
   }, [isCable, form.provider, form.meterNumber]);
@@ -160,12 +182,15 @@ const Bills = () => {
     let cancelled = false;
     setVerifyLoading(true);
     setElecVerify(null);
-    const t = setTimeout(() => {
-      api
-        .get(`/vtu/verify-electricity/${form.provider}/${form.meterNumber}?type=${form.meterType || "prepaid"}`)
-        .then((res) => { if (!cancelled && res.customerName) setElecVerify(res); })
-        .catch(() => {})
-        .finally(() => { if (!cancelled) setVerifyLoading(false); });
+    const t = setTimeout(async () => {
+      const res = await verifyWithRetry(
+        `/vtu/verify-electricity/${form.provider}/${form.meterNumber}?type=${form.meterType || "prepaid"}`,
+        () => cancelled
+      );
+      if (!cancelled) {
+        if (res) setElecVerify(res);
+        setVerifyLoading(false);
+      }
     }, 500);
     return () => { cancelled = true; clearTimeout(t); };
   }, [isElectricity, form.provider, form.meterNumber, form.meterType]);
