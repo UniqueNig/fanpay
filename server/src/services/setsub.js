@@ -125,7 +125,16 @@ export async function setsubBalance() {
     const res = await request("get", "/user");
     const balance = res.data?.wallet_balance;
     if (balance === undefined) throw new Error("Unexpected response shape from Setsub /user endpoint.");
-    return { balance: parseFloat(balance) };
+    // wallet_balance is in KOBO, not Naira — confirmed live (2026-08-19): a
+    // real ₦100 airtime purchase (₦97 after discount) dropped this field by
+    // exactly 9700, and the sandbox account's "50000000.00" here matched its
+    // OWN "wallet.balance":"₦500,000.00" nested field only once divided by
+    // 100. Missing this the first time would have shown a Setsub balance
+    // 100x too high on the admin dashboard, and — more seriously — silently
+    // broken jobs/reconcileProviderBalance.js's fraud-detection math, which
+    // compares this balance drop against FanFi's own recorded spend (in real
+    // Naira) to catch unauthorized purchases.
+    return { balance: parseFloat(balance) / 100 };
   } catch (err) {
     console.error("Setsub balance error:", err.response?.data || err.message);
     throw new ApiError(502, "Could not check Setsub balance.");
