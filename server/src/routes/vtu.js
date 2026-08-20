@@ -17,6 +17,7 @@ import { getAirtimeRate, resolveDataPlanPrice, listDataCatalog } from "../servic
 import { resolveEffectivePrice, isApprovedApiDeveloper } from "../services/developerPricing.js";
 import { safeCheckAndUnlock } from "../services/growthEngine.js";
 import { reportPurchaseFailure } from "../services/purchaseAlerts.js";
+import { reconcileOneVtuTransaction } from "../jobs/reconcileVtu.js";
 import { User } from "../models/User.js";
 import { Transaction } from "../models/Transaction.js";
 import { KycSubmission } from "../models/KycSubmission.js";
@@ -635,5 +636,46 @@ router.post(
     }
   }
 );
+
+// Self-service, on-demand version of the admin "Requery" button — scoped to
+// the caller's OWN transaction only. Lets the purchase success screen
+// (Bills.jsx) poll for a few seconds right after payment to catch a fast
+// electricity token/units resolution live, instead of making every customer
+// dig into Transaction History to see something that often shows up within
+// seconds. Skips the actual Setsub call entirely once already resolved, so
+// repeated polling after resolution is cheap and doesn't hammer the
+// upstream provider.
+router.post("/requery/:reference", requireAuth, async (req, res, next) => {
+  try {
+    const user = await User.findOne({ uid: req.uid }).select("_id").lean();
+    if (!user) throw new ApiError(404, "Account not found.");
+
+    const txn = await Transaction.findOne({ reference: req.params.reference, userId: user._id });
+    if (!txn) throw new ApiError(404, "Transaction not found.");
+
+    const PENDING_STATUSES = ["pending", "initiated", "processing"];
+    if (txn.meta?.deliveryStatus && !PENDING_STATUSES.includes(txn.meta.deliveryStatus)) {
+      return res.json({
+        status: txn.meta.deliveryStatus,
+        electricityToken: txn.meta?.electricityToken || null,
+        electricityUnits: txn.meta?.electricityUnits || null,
+        pin: txn.meta?.pin || null,
+        serialNumber: txn.meta?.serialNumber || null,
+      });
+    }
+
+    await reconcileOneVtuTransaction(txn);
+    const fresh = await Transaction.findById(txn._id).lean();
+    res.json({
+      status: fresh.meta?.deliveryStatus || "processing",
+      electricityToken: fresh.meta?.electricityToken || null,
+      electricityUnits: fresh.meta?.electricityUnits || null,
+      pin: fresh.meta?.pin || null,
+      serialNumber: fresh.meta?.serialNumber || null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;

@@ -67,6 +67,8 @@ const Bills = () => {
   const [elecVerify, setElecVerify] = useState(null);
   const [showPinModal, setShowPinModal] = useState(false);
   const [pinError, setPinError] = useState("");
+  const [checkingToken, setCheckingToken] = useState(false);
+  const [tokenPollAttempted, setTokenPollAttempted] = useState(false);
   const [pricing, setPricing] = useState(null);
   const [couponCode, setCouponCode] = useState("");
   const [extraCableProviders, setExtraCableProviders] = useState([]);
@@ -200,6 +202,40 @@ const Bills = () => {
   const fee = pricing?.billFeeFlat || 0;
   const totalAmount = displayAmount + fee;
 
+  // Electricity tokens resolve a few seconds after the purchase call
+  // returns (never immediately — Setsub confirms async), so the success
+  // screen polls briefly for it instead of making every customer dig into
+  // Transaction History to see something that usually shows up this fast.
+  // Bounded (8 tries, 3s apart, ~24s total) — if Setsub is slower than
+  // that this once, it still resolves on its own via the background job,
+  // just not live on this screen.
+  const pollForToken = async (reference) => {
+    setTokenPollAttempted(true);
+    setCheckingToken(true);
+    const MAX_ATTEMPTS = 8;
+    const DELAY_MS = 3000;
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      await new Promise((r) => setTimeout(r, DELAY_MS));
+      try {
+        const res = await api.post(`/vtu/requery/${reference}`, {});
+        if (res.electricityToken) {
+          setSuccessData((prev) => (prev ? { ...prev, status: res.status, electricityToken: res.electricityToken, electricityUnits: res.electricityUnits } : prev));
+          setCheckingToken(false);
+          return;
+        }
+        if (res.status && !["processing", "pending", "initiated"].includes(res.status)) {
+          // Resolved (e.g. failed and refunded) with no token to show — stop polling early.
+          setSuccessData((prev) => (prev ? { ...prev, status: res.status } : prev));
+          setCheckingToken(false);
+          return;
+        }
+      } catch {
+        // Transient — keep polling until the attempt budget runs out.
+      }
+    }
+    setCheckingToken(false);
+  };
+
   const handlePayClick = (e) => {
     e.preventDefault();
     setError("");
@@ -262,6 +298,10 @@ const Bills = () => {
       setPaidAmount(result.amountCharged ?? amt);
       setShowPinModal(false);
       setSuccess(true);
+
+      if (isElectricity && !result.electricityToken && result.reference) {
+        pollForToken(result.reference);
+      }
     } catch (err) {
       console.error("Bill pay error:", err);
       setPinError(err.message?.includes("Insufficient")
@@ -276,6 +316,7 @@ const Bills = () => {
     setSelectedType(null); setForm({ provider: "", meterNumber: "", amount: "", meterType: "prepaid", phone: userData?.phone || "" }); setError("");
     setSelectedPlan(null); setCablePlans([]);
     setCableVerify(null); setElecVerify(null); setCouponCode("");
+    setCheckingToken(false); setTokenPollAttempted(false);
     if (saveBeneficiary) setBeneficiaryRefresh((n) => n + 1);
     setSaveBeneficiary(false); setBeneficiaryLabel("");
   };
@@ -317,13 +358,26 @@ const Bills = () => {
                   This can take a few minutes to confirm. We'll update your transaction automatically — no need to try again.
                 </p>
               )}
-              {successData?.electricityToken && (
+              {successData?.electricityToken ? (
                 <div className="mt-3 bg-iris/10 border border-iris/20 rounded-xl px-4 py-3">
                   <p className="text-ink/50 font-dm text-xs mb-1">Electricity Token</p>
                   <p className="text-iris font-syne font-bold text-lg tracking-widest">{successData.electricityToken}</p>
+                  {successData.electricityUnits && (
+                    <p className="text-ink/40 font-dm text-xs mt-1">{successData.electricityUnits} units</p>
+                  )}
                   <p className="text-ink/35 font-dm text-xs mt-1">Enter this token on your meter</p>
                 </div>
-              )}
+              ) : checkingToken ? (
+                <div className="mt-3 bg-surface border border-line rounded-xl px-4 py-3 flex items-center gap-2.5">
+                  <FiLoader size={14} className="text-iris animate-spin shrink-0" />
+                  <p className="text-ink/50 font-dm text-xs">Fetching your token — usually just a few seconds...</p>
+                </div>
+              ) : tokenPollAttempted ? (
+                <p className="text-ink/40 font-dm text-xs mt-3">
+                  Still confirming with the provider — your token will appear in{" "}
+                  <Link to="/transactions" className="text-iris hover:underline">Transaction History</Link> once ready.
+                </p>
+              ) : null}
             </div>
             <div className="w-full bg-surface border border-line rounded-2xl px-5 py-4 flex justify-between">
               <span className="text-ink/50 font-dm text-sm">Remaining Balance</span>
