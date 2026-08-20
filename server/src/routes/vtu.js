@@ -240,9 +240,15 @@ router.get("/verify-electricity/:provider/:meterNumber", requireAuth, async (req
     if (!serviceID) throw new ApiError(400, `Unknown electricity provider: ${req.params.provider}`);
     const type = req.query.type === "postpaid" ? "postpaid" : "prepaid";
     const content = await setsubVerifyMeter({ service_type: serviceID, meter_type: type, meter_no: req.params.meterNumber });
+    // Confirmed live (2026-08-20) against a real sandbox meter verify call:
+    // Setsub's electricity verify response is top-level PascalCase
+    // (Customer_Name, Address) — unlike cable's verify, which nests
+    // lowercase keys under a "customer" object (see verify-cable below).
+    // Kept the original lowercase read as a fallback rather than deleting
+    // it outright, since it's unconfirmed whether live ever differs.
     res.json({
-      customerName: content?.customer_name || null,
-      address: content?.address || null,
+      customerName: content?.Customer_Name || content?.customer_name || null,
+      address: content?.Address || content?.address || null,
     });
   } catch (err) {
     next(err);
@@ -511,7 +517,14 @@ router.post(
       // desc/amount. Worth confirming directly with Setsub before relying on
       // this for real customers — see the 2026-08-11 conversation this was
       // built from.
-      const electricityToken = purchaseRes?.token || null;
+      // Sandbox purchases confirmed (2026-08-20, real call) to always
+      // return data: null regardless of outcome, so this field's real
+      // casing can't be confirmed the same way verify-electricity's was —
+      // Customer_Name/Address turned out to be PascalCase, not the
+      // lowercase originally assumed, so PascalCase is checked here too on
+      // the same evidence (Setsub's API is consistently PascalCase
+      // elsewhere), but this specific field remains unconfirmed.
+      const electricityToken = purchaseRes?.Token || purchaseRes?.token || null;
 
       // Setsub's own verify step (this file's /verify-cable, /verify-
       // electricity, both backed by setsub.js) is what actually confirmed
@@ -597,8 +610,9 @@ router.post(
       // null here regardless of whether the purchase itself went through.
       // No confirmed way to recover them afterward either — worth
       // confirming directly with Setsub before relying on this.
-      const pinCode = purchaseRes?.pin || null;
-      const serialNumber = purchaseRes?.serial || null;
+      // Checking PascalCase too — see the electricity token comment above.
+      const pinCode = purchaseRes?.Pin || purchaseRes?.pin || null;
+      const serialNumber = purchaseRes?.Serial || purchaseRes?.serial || null;
 
       await Transaction.updateOne(
         { reference: ref },

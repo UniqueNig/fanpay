@@ -89,13 +89,15 @@ export async function reconcileOneVtuTransaction(txn) {
     // this assumes (not yet confirmed against a real successful lookup
     // response, since none has been observed — see DeveloperDocs.jsx's
     // "Coming Later") the transaction-LIST lookup uses the same field
-    // names. Harmless if wrong: applyFinalStatus's filter drops undefined
-    // values, so this is never worse than the previous behavior of not
-    // trying at all.
+    // names. Checking PascalCase too — Setsub's verify-electricity response
+    // turned out to be Customer_Name/Address, not lowercase (confirmed
+    // 2026-08-20), so its other endpoints plausibly follow the same
+    // convention. Harmless if wrong either way: applyFinalStatus's filter
+    // drops undefined values, so this is never worse than not trying at all.
     await applyFinalStatus(txn, status, {
-      electricityToken: result?.token,
-      pin: result?.pin,
-      serialNumber: result?.serial,
+      electricityToken: result?.Token || result?.token,
+      pin: result?.Pin || result?.pin,
+      serialNumber: result?.Serial || result?.serial,
     });
     return status;
   }

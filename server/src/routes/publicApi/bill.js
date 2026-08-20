@@ -66,7 +66,13 @@ router.get("/verify-electricity/:provider/:meterNumber", requireApiKey, perKeyLi
     const content = req.apiKey.environment === "sandbox"
       ? await sandboxVerifyMeter({ meter_no: req.params.meterNumber, simulate })
       : await setsubVerifyMeter({ service_type: serviceID, meter_type: type, meter_no: req.params.meterNumber });
-    res.json({ customerName: content?.customer_name || null, address: content?.address || null });
+    // Real Setsub returns top-level PascalCase (Customer_Name, Address);
+    // FanFi's own sandbox simulator (services/sandboxProvider.js) returns
+    // lowercase — checking both handles whichever one this call actually hit.
+    res.json({
+      customerName: content?.Customer_Name || content?.customer_name || null,
+      address: content?.Address || content?.address || null,
+    });
   } catch (err) {
     next(err);
   }
@@ -176,7 +182,12 @@ router.post(
       // services/setsub.js) — sandbox is synchronous/immediate, so it
       // reports whatever outcome `simulate` asked for right away.
       const deliveryStatus = isSandbox ? result?.status : "processing";
-      const electricityToken = result?.token || null;
+      // Checking PascalCase too — Setsub's electricity verify response
+      // turned out to be Customer_Name/Address, not the lowercase
+      // originally assumed (confirmed 2026-08-20); this field couldn't be
+      // confirmed the same way (sandbox purchases return data: null), but
+      // PascalCase is a reasonable bet given that pattern.
+      const electricityToken = result?.Token || result?.token || null;
 
       await Transaction.updateOne(
         { reference: ref },

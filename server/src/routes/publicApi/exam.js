@@ -97,8 +97,10 @@ router.post(
       });
 
       const deliveryStatus = isSandbox ? result?.status : "processing";
-      const pinCode = result?.pin || null;
-      const serialNumber = result?.serial || null;
+      // Checking PascalCase too — see the electricity token comment in
+      // publicApi/bill.js.
+      const pinCode = result?.Pin || result?.pin || null;
+      const serialNumber = result?.Serial || result?.serial || null;
 
       await Transaction.updateOne(
         { reference: ref },
