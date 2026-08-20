@@ -405,18 +405,19 @@ router.post(
     body("smartCardNumber").optional().isString().trim(),
     body("meterType").optional().isString().trim(),
     body("variationCode").optional().isString().trim(),
-    // Purely informational — whatever name was shown during the verify step,
-    // carried through so it shows on the transaction receipt. Not used for
-    // fund routing, so trusting the client here doesn't create a
-    // money-movement risk.
+    // Purely informational — whatever name/address was shown during the
+    // verify step, carried through so it shows on the transaction receipt.
+    // Not used for fund routing, so trusting the client here doesn't create
+    // a money-movement risk.
     body("accountName").optional().isString().trim(),
+    body("address").optional().isString().trim(),
     COUPON_RULE,
     PIN_RULE,
   ],
   async (req, res, next) => {
     if (!checkValidation(req, res)) return;
     try {
-      const { billType, provider, meterNumber, smartCardNumber, amount, meterType, variationCode, phone, accountName, couponCode, pin } = req.body;
+      const { billType, provider, meterNumber, smartCardNumber, amount, meterType, variationCode, phone, accountName, address, couponCode, pin } = req.body;
 
       const settings = await getSettings();
       assertNotMaintenance(settings);
@@ -489,6 +490,7 @@ router.post(
       const meta = billType === "electricity"
         ? {
             provider, billType, meterNumber, meterType: meterType || "prepaid", accountName: accountName || null,
+            address: address || null,
             amount: faceValue, fee, couponCode: couponResult ? couponResult.coupon.code : null, couponDiscount: discount,
           }
         : { provider, billType, smartCardNumber, variationCode, accountName: accountName || null, buyingPrice, sellingPrice };

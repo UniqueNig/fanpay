@@ -239,6 +239,7 @@ const Bills = () => {
         variationCode: isCable ? selectedPlan?.variation_code : "",
         phone: form.phone,
         accountName: verifiedAccountName || undefined,
+        address: isElectricity ? elecVerify?.address || undefined : undefined,
         couponCode: couponCode.trim() || undefined,
         pin,
       });
