@@ -120,8 +120,8 @@ const AdminLoginLogs = () => {
                 </div>
                 <div className="flex items-center gap-2 shrink-0 pl-3">
                   <div className="text-right">
-                    <p className="text-ink/70 font-dm text-xs">{formatDate(log.timestamp)}</p>
-                    <p className="text-ink/35 font-dm text-xs">{formatTime(log.timestamp)}</p>
+                    <p className="text-ink/70 font-dm text-xs">{formatDate(log.createdAt)}</p>
+                    <p className="text-ink/35 font-dm text-xs">{formatTime(log.createdAt)}</p>
                   </div>
                   <FiChevronRight size={14} className="text-ink/25" />
                 </div>

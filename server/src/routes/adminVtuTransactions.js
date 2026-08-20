@@ -44,11 +44,20 @@ router.get("/", requireAdmin, async (req, res, next) => {
     const pageSize = Math.min(Number(limit) || 20, 100);
     const skip = Number(cursor) || 0;
 
+    // A failed purchase's auto-refund (services/wallet.js callers append
+    // "_refund" to the original reference) is a separate credit Transaction
+    // that inherits the same AIR-/DATA-/BILL-/EXAM- prefix, so the naive
+    // regex below would sweep it into this purchase-attempt list too — it
+    // carries none of shapeVtuTx's expected meta fields, so it rendered as a
+    // blank row. The refunded PURCHASE itself already shows as "reversed"
+    // (services/wallet.js sets meta.deliveryStatus), so excluding the refund
+    // credit here doesn't hide anything — it's the same event, told once.
+    const REFUND_EXCLUDE = "(?!.*_refund$)";
     const filter = {};
     if (type === "all") {
-      filter.reference = { $regex: /^(AIR|DATA|BILL|EXAM)-/ };
+      filter.reference = { $regex: new RegExp(`^(AIR|DATA|BILL|EXAM)-${REFUND_EXCLUDE}`) };
     } else if (TYPE_PREFIX[type]) {
-      filter.reference = { $regex: new RegExp(`^${TYPE_PREFIX[type]}`) };
+      filter.reference = { $regex: new RegExp(`^${TYPE_PREFIX[type]}${REFUND_EXCLUDE}`) };
     } else {
       throw new ApiError(400, `Unknown type: ${type}`);
     }
