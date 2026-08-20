@@ -23,7 +23,7 @@ const SUCCESS_STATUSES = ["successful", "success", "delivered"];
 // pending") is handled identically regardless of which API reported it.
 // creditWallet is idempotent on reference, so calling this twice for the
 // same transaction (e.g. cron + manual requery both catching it) is safe.
-async function applyFinalStatus(txn, status) {
+async function applyFinalStatus(txn, status, extra = {}) {
   if (!SUCCESS_STATUSES.includes(status)) {
     const user = await User.findById(txn.userId);
     if (user) {
@@ -33,7 +33,14 @@ async function applyFinalStatus(txn, status) {
       });
     }
   }
-  txn.meta = { ...txn.meta, deliveryStatus: status };
+  // `extra` carries a best-effort electricityToken/pin/serialNumber pulled
+  // from the SAME lookup that resolved `status` (2026-08-20 — previously
+  // this only ever wrote deliveryStatus, so a token/pin that only became
+  // available once a purchase resolved asynchronously was silently
+  // discarded forever). Only merged in when actually present, so a null
+  // re-fetch never clobbers a value the initial purchase call already set.
+  const cleanExtra = Object.fromEntries(Object.entries(extra).filter(([, v]) => v != null));
+  txn.meta = { ...txn.meta, deliveryStatus: status, ...cleanExtra };
   await txn.save();
 
   // Only meaningful for a developer-API purchase — a consumer-app purchase
@@ -77,7 +84,19 @@ export async function reconcileOneVtuTransaction(txn) {
     const result = await setsubFindTransaction(txn.reference);
     const status = result?.status;
     if (!status || PENDING_STATUSES.includes(status)) return null; // still pending, or not found yet
-    await applyFinalStatus(txn, status);
+    // Best-effort: routes/vtu.js's initial purchase call reads a token/pin/
+    // serial off this same field shape from Setsub's PURCHASE response —
+    // this assumes (not yet confirmed against a real successful lookup
+    // response, since none has been observed — see DeveloperDocs.jsx's
+    // "Coming Later") the transaction-LIST lookup uses the same field
+    // names. Harmless if wrong: applyFinalStatus's filter drops undefined
+    // values, so this is never worse than the previous behavior of not
+    // trying at all.
+    await applyFinalStatus(txn, status, {
+      electricityToken: result?.token,
+      pin: result?.pin,
+      serialNumber: result?.serial,
+    });
     return status;
   }
 
