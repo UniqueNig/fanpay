@@ -280,7 +280,7 @@ Content-Type: application/json
           <p className="text-ink/60 font-dm text-sm">
             <Code>amountCharged</Code> is the real, server-resolved price for that plan — never send or trust a client-side
             amount for data, only the plan's own code. Unlike airtime, a real data purchase reports its actual status
-            immediately (Maskawasub, data's provider, isn't async the way the other services are).
+            immediately — data isn't async the way the other services are.
           </p>
         </SubSection>
       </Section>
@@ -481,13 +481,12 @@ if (expected !== req.headers["x-fanfi-signature"]) {
       <Section id="coming-later" title="Coming Later">
         <p className="text-ink/40 font-dm text-sm">
           Recoverable electricity tokens and WAEC/JAMB pins for a purchase that came back with a null one. Investigated this
-          directly (2026-08-20): Setsub's own transaction-lookup endpoint — the same one <a href="#transactions" className="text-iris hover:underline">Checking a Transaction</a> and
-          the reconciliation job that resolves <Code>"processing"</Code> purchases both rely on — appears to be a rolling,
-          limited-window list rather than a permanent record; even purchases confirmed successful just days earlier no longer
-          showed up in it when checked. That means there's currently no reliable way to recover a token/pin after the fact, even
-          on FanFi's own backend, not just an API limitation on this side — if it's not in the immediate purchase response or
-          the webhook payload above, treat it as unrecoverable for now. Revisiting this depends on hearing back from Setsub on
-          whether a more permanent per-reference lookup exists.
+          directly (2026-08-20): the upstream lookup our reconciliation system uses to resolve a <Code>"processing"</Code> purchase
+          appears to be a rolling, limited-window list rather than a permanent record; even purchases confirmed successful just
+          days earlier no longer showed up in it when checked. That means there's currently no reliable way to recover a
+          token/pin after the fact, even on FanFi's own backend — if it's not in the immediate purchase response or the webhook
+          payload above, treat it as unrecoverable for now. Revisiting this depends on what our upstream provider confirms is
+          possible on their end.
         </p>
       </Section>
     </div>
