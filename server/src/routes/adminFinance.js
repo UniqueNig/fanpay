@@ -70,7 +70,11 @@ router.get("/finance", requireAdmin, async (req, res, next) => {
       });
     }
 
-    const expenseDocs = await Expense.find({ createdAt: { $gte: windowStart } }).sort({ createdAt: -1 }).lean();
+    // Bounded by admin manual entry, not user activity — a flat cap (matching
+    // every other list in this app) rather than full cursor pagination, since
+    // this is embedded in a broader dashboard payload keyed off days/period,
+    // not its own paginated view.
+    const expenseDocs = await Expense.find({ createdAt: { $gte: windowStart } }).sort({ createdAt: -1 }).limit(300).lean();
     const totalExpenses = expenseDocs.reduce((sum, e) => sum + e.amount, 0);
     const totalCreditVolume = creditAgg?.total || 0;
     const totalDebitVolume = debitAgg?.total || 0;

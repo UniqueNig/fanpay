@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import AdminLayout from "../../components/AdminLayout";
+import CursorPager from "../../components/CursorPager";
 import { api } from "../../api";
 import { formatDate } from "../../utils/helpers";
 import { FiShield, FiCheck, FiX, FiAlertCircle, FiUser } from "react-icons/fi";
@@ -58,17 +59,22 @@ const ReviewModal = ({ submission, action, onClose, onSubmit, submitting }) => {
 const AdminKyc = () => {
   const [tab, setTab] = useState("pending");
   const [submissions, setSubmissions] = useState([]);
+  const [cursor, setCursor] = useState(null);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reviewing, setReviewing] = useState(null); // { submission, action }
   const [submitting, setSubmitting] = useState(false);
 
-  const load = async () => {
+  const load = async (useCursor = null, opts = {}) => {
     setLoading(true);
     setError("");
     try {
-      const data = await api.get(`/admin/kyc?status=${tab}`);
+      const data = await api.get(`/admin/kyc?status=${tab}${useCursor ? `&cursor=${useCursor}` : ""}`);
       setSubmissions(data.submissions || []);
+      setNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setHistory([]);
     } catch (err) {
       setError(err.message || "Failed to load KYC submissions.");
     }
@@ -76,9 +82,24 @@ const AdminKyc = () => {
   };
 
   useEffect(() => {
-    load();
+    setCursor(null);
+    load(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
+
+  const goNext = () => {
+    if (!nextCursor) return;
+    setHistory((h) => [...h, cursor]);
+    setCursor(nextCursor);
+    load(nextCursor, { keepHistory: true });
+  };
+
+  const goPrev = () => {
+    const prev = history[history.length - 1] ?? null;
+    setHistory((h) => h.slice(0, -1));
+    setCursor(prev);
+    load(prev, { keepHistory: true });
+  };
 
   const handleReview = async (note) => {
     setSubmitting(true);
@@ -213,6 +234,8 @@ const AdminKyc = () => {
             ))}
           </div>
         )}
+
+        <CursorPager canPrev={history.length > 0} canNext={!!nextCursor} onPrev={goPrev} onNext={goNext} loading={loading} />
       </div>
 
       {reviewing && (

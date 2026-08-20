@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import AdminLayout from "../../components/AdminLayout";
+import CursorPager from "../../components/CursorPager";
 import { api } from "../../api";
 import { formatNaira, formatDate } from "../../utils/helpers";
 import { FiAlertTriangle, FiAlertCircle, FiX } from "react-icons/fi";
@@ -46,24 +47,43 @@ const ResolveModal = ({ dispute, onClose, onSubmit, submitting }) => {
 const AdminDisputes = () => {
   const [tab, setTab] = useState("open");
   const [disputes, setDisputes] = useState([]);
+  const [cursor, setCursor] = useState(null);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [resolving, setResolving] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const load = async () => {
+  const load = async (useCursor = null, opts = {}) => {
     setLoading(true);
     setError("");
     try {
-      const data = await api.get(`/admin/disputes?status=${tab}`);
+      const data = await api.get(`/admin/disputes?status=${tab}${useCursor ? `&cursor=${useCursor}` : ""}`);
       setDisputes(data.disputes || []);
+      setNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setHistory([]);
     } catch (err) {
       setError(err.message || "Failed to load disputes.");
     }
     setLoading(false);
   };
 
-  useEffect(() => { load(); }, [tab]);
+  useEffect(() => { setCursor(null); load(null); }, [tab]);
+
+  const goNext = () => {
+    if (!nextCursor) return;
+    setHistory((h) => [...h, cursor]);
+    setCursor(nextCursor);
+    load(nextCursor, { keepHistory: true });
+  };
+
+  const goPrev = () => {
+    const prev = history[history.length - 1] ?? null;
+    setHistory((h) => h.slice(0, -1));
+    setCursor(prev);
+    load(prev, { keepHistory: true });
+  };
 
   const handleResolve = async (payload) => {
     setSubmitting(true);
@@ -148,6 +168,8 @@ const AdminDisputes = () => {
             ))}
           </div>
         )}
+
+        <CursorPager canPrev={history.length > 0} canNext={!!nextCursor} onPrev={goPrev} onNext={goNext} loading={loading} />
       </div>
       {resolving && (
         <ResolveModal dispute={resolving} onClose={() => setResolving(null)} onSubmit={handleResolve} submitting={submitting} />

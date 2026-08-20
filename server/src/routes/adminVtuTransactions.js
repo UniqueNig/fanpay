@@ -40,8 +40,9 @@ function shapeVtuTx(tx) {
 // need a pre-attempt log this app doesn't keep.
 router.get("/", requireAdmin, async (req, res, next) => {
   try {
-    const { status = "all", type = "all", limit = "50" } = req.query;
-    const pageSize = Math.min(Number(limit) || 50, 200);
+    const { status = "all", type = "all", cursor = "", limit = "20" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
 
     const filter = {};
     if (type === "all") {
@@ -53,13 +54,16 @@ router.get("/", requireAdmin, async (req, res, next) => {
     }
     if (status !== "all") filter["meta.deliveryStatus"] = status;
 
+    const total = await Transaction.countDocuments(filter);
     const docs = await Transaction.find(filter)
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
       .limit(pageSize)
       .populate("userId", "uid")
       .lean();
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
 
-    res.json({ requests: docs.map(shapeVtuTx) });
+    res.json({ requests: docs.map(shapeVtuTx), nextCursor });
   } catch (err) {
     next(err);
   }

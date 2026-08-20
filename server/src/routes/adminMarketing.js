@@ -16,8 +16,15 @@ const router = Router();
 
 router.get("/coupons", requireAdmin, async (req, res, next) => {
   try {
-    const docs = await Coupon.find().sort({ createdAt: -1 }).lean();
-    res.json({ coupons: docs.map((c) => ({ ...c, id: c._id })) });
+    const { cursor = "", limit = "20" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
+
+    const total = await Coupon.countDocuments();
+    const docs = await Coupon.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+
+    res.json({ coupons: docs.map((c) => ({ ...c, id: c._id })), nextCursor });
   } catch (err) {
     next(err);
   }
@@ -76,8 +83,15 @@ router.post(
 
 router.get("/notifications", requireAdmin, async (req, res, next) => {
   try {
-    const docs = await Notification.find().sort({ createdAt: -1 }).limit(100).lean();
-    res.json({ notifications: docs.map((n) => ({ ...n, id: n._id })) });
+    const { cursor = "", limit = "20" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
+
+    const total = await Notification.countDocuments();
+    const docs = await Notification.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+
+    res.json({ notifications: docs.map((n) => ({ ...n, id: n._id })), nextCursor });
   } catch (err) {
     next(err);
   }
@@ -105,7 +119,12 @@ router.post(
 
 router.get("/referrals", requireAdmin, async (req, res, next) => {
   try {
-    const docs = await Referral.find().sort({ createdAt: -1 }).limit(200).lean();
+    const { cursor = "", limit = "20" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
+
+    const total = await Referral.countDocuments();
+    const docs = await Referral.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
     const uids = [...new Set(docs.flatMap((r) => [r.referrerUid, r.refereeUid]))];
     const users = await User.find({ uid: { $in: uids } }).select("uid email fullName signupIp").lean();
     const userByUid = Object.fromEntries(users.map((u) => [u.uid, u]));
@@ -114,9 +133,21 @@ router.get("/referrals", requireAdmin, async (req, res, next) => {
     // another referee of the SAME referrer — a classic multi-account tell,
     // but shared IPs happen legitimately (same household/office/carrier
     // NAT), so this is a review signal for the admin list, not an auto-reject.
+    // Computed against EVERY referral by the referrers on this page, not just
+    // this page's rows — otherwise pagination would shrink the detection
+    // window to whatever page size is set, and a real pattern spanning more
+    // than one page would go unflagged.
+    const referrerUidsOnPage = [...new Set(docs.map((r) => r.referrerUid))];
+    const allForThoseReferrers = await Referral.find({ referrerUid: { $in: referrerUidsOnPage } })
+      .select("referrerUid refereeUid")
+      .lean();
+    const refereeUidsAll = [...new Set(allForThoseReferrers.map((r) => r.refereeUid))];
+    const ipByRefereeUid = new Map(
+      (await User.find({ uid: { $in: refereeUidsAll } }).select("uid signupIp").lean()).map((u) => [u.uid, u.signupIp])
+    );
     const ipCountByReferrer = new Map();
-    for (const r of docs) {
-      const ip = userByUid[r.refereeUid]?.signupIp;
+    for (const r of allForThoseReferrers) {
+      const ip = ipByRefereeUid.get(r.refereeUid);
       if (!ip) continue;
       const key = `${r.referrerUid}::${ip}`;
       ipCountByReferrer.set(key, (ipCountByReferrer.get(key) || 0) + 1);
@@ -137,15 +168,27 @@ router.get("/referrals", requireAdmin, async (req, res, next) => {
       };
     });
 
+    // Summary reflects the WHOLE collection, not just this page — an
+    // aggregate, not a filter/reduce over `docs`, now that `docs` is only
+    // one page.
+    const [summaryAgg] = await Referral.aggregate([
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          paidCount: { $sum: { $cond: [{ $eq: ["$rewardStatus", "paid"] }, 1, 0] } },
+          pendingCount: { $sum: { $cond: [{ $eq: ["$rewardStatus", "pending"] }, 1, 0] } },
+          heldCount: { $sum: { $cond: [{ $eq: ["$rewardStatus", "held_for_review"] }, 1, 0] } },
+          totalPaidOut: { $sum: { $cond: [{ $eq: ["$rewardStatus", "paid"] }, "$rewardAmount", 0] } },
+        },
+      },
+    ]);
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+
     res.json({
       referrals,
-      summary: {
-        total: docs.length,
-        paidCount: docs.filter((r) => r.rewardStatus === "paid").length,
-        pendingCount: docs.filter((r) => r.rewardStatus === "pending").length,
-        heldCount: docs.filter((r) => r.rewardStatus === "held_for_review").length,
-        totalPaidOut: docs.filter((r) => r.rewardStatus === "paid").reduce((sum, r) => sum + r.rewardAmount, 0),
-      },
+      nextCursor,
+      summary: summaryAgg || { total: 0, paidCount: 0, pendingCount: 0, heldCount: 0, totalPaidOut: 0 },
     });
   } catch (err) {
     next(err);
@@ -189,7 +232,12 @@ router.post("/referrals/:id/reject", requireAdmin, async (req, res, next) => {
 
 router.get("/welcome-bonuses", requireAdmin, async (req, res, next) => {
   try {
-    const docs = await WelcomeBonus.find().sort({ createdAt: -1 }).limit(200).lean();
+    const { cursor = "", limit = "20" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
+
+    const total = await WelcomeBonus.countDocuments();
+    const docs = await WelcomeBonus.find().sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
     const uids = docs.map((b) => b.uid);
     const users = await User.find({ uid: { $in: uids } }).select("uid email fullName").lean();
     const userByUid = Object.fromEntries(users.map((u) => [u.uid, u]));
@@ -207,14 +255,25 @@ router.get("/welcome-bonuses", requireAdmin, async (req, res, next) => {
       createdAt: b.createdAt,
     }));
 
+    // Same reasoning as /referrals above — summary must reflect the whole
+    // collection, not just this page.
+    const [summaryAgg] = await WelcomeBonus.aggregate([
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          unlockedCount: { $sum: { $cond: [{ $eq: ["$status", "unlocked"] }, 1, 0] } },
+          pendingCount: { $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] } },
+          totalPaidOut: { $sum: { $cond: [{ $eq: ["$status", "unlocked"] }, "$amount", 0] } },
+        },
+      },
+    ]);
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+
     res.json({
       bonuses,
-      summary: {
-        total: docs.length,
-        unlockedCount: docs.filter((b) => b.status === "unlocked").length,
-        pendingCount: docs.filter((b) => b.status === "pending").length,
-        totalPaidOut: docs.filter((b) => b.status === "unlocked").reduce((sum, b) => sum + b.amount, 0),
-      },
+      nextCursor,
+      summary: summaryAgg || { total: 0, unlockedCount: 0, pendingCount: 0, totalPaidOut: 0 },
     });
   } catch (err) {
     next(err);

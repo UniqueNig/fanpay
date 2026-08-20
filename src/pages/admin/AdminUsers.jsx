@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import AdminLayout from "../../components/AdminLayout";
+import CursorPager from "../../components/CursorPager";
 import { api } from "../../api";
 import { formatNaira, formatDate } from "../../utils/helpers";
 import { FiSearch, FiChevronRight, FiUsers, FiAlertCircle } from "react-icons/fi";
@@ -162,24 +163,7 @@ const AdminUsers = () => {
           )}
         </div>
 
-        {(history.length > 0 || nextCursor) && (
-          <div className="flex items-center justify-between mt-5">
-            <button
-              onClick={goPrev}
-              disabled={history.length === 0 || loading}
-              className="bg-surface border border-line hover:bg-surface text-ink/60 hover:text-ink font-dm text-xs px-4 py-2 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Previous
-            </button>
-            <button
-              onClick={goNext}
-              disabled={!nextCursor || loading}
-              className="bg-surface border border-line hover:bg-surface text-ink/60 hover:text-ink font-dm text-xs px-4 py-2 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              Next
-            </button>
-          </div>
-        )}
+        <CursorPager canPrev={history.length > 0} canNext={!!nextCursor} onPrev={goPrev} onNext={goNext} loading={loading} />
       </div>
     </AdminLayout>
   );

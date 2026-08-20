@@ -17,7 +17,7 @@ router.get("/", requireAdmin, async (req, res, next) => {
     }
 
     const total = await LoginLog.countDocuments(filter);
-    const logs = await LoginLog.find(filter).sort({ createdAt: -1 }).skip(skip).limit(pageSize).lean();
+    const logs = await LoginLog.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
 
     const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
     res.json({ logs, nextCursor });

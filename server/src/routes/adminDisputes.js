@@ -9,10 +9,16 @@ const router = Router();
 
 router.get("/", requireAdmin, async (req, res, next) => {
   try {
-    const { status = "open" } = req.query;
+    const { status = "open", cursor = "", limit = "20" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
     const filter = status === "all" ? {} : { status };
-    const disputes = await Dispute.find(filter).sort({ createdAt: -1 }).limit(100).lean();
-    res.json({ disputes: disputes.map((d) => ({ ...d, id: d._id })) });
+
+    const total = await Dispute.countDocuments(filter);
+    const disputes = await Dispute.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+
+    res.json({ disputes: disputes.map((d) => ({ ...d, id: d._id })), nextCursor });
   } catch (err) {
     next(err);
   }

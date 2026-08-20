@@ -10,10 +10,16 @@ const router = Router();
 
 router.get("/", requireAdmin, async (req, res, next) => {
   try {
-    const { status = "pending" } = req.query;
+    const { status = "pending", cursor = "", limit = "20" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
     const filter = status === "all" ? {} : { status };
-    const docs = await PinResetRequest.find(filter).sort({ createdAt: -1 }).limit(100).lean();
-    res.json({ requests: docs.map((d) => ({ ...d, id: d._id, requestedAt: d.createdAt })) });
+
+    const total = await PinResetRequest.countDocuments(filter);
+    const docs = await PinResetRequest.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+
+    res.json({ requests: docs.map((d) => ({ ...d, id: d._id, requestedAt: d.createdAt })), nextCursor });
   } catch (err) {
     next(err);
   }

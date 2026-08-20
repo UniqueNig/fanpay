@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
 import AdminLayout from "../../components/AdminLayout";
 import ConfirmModal from "../../components/ConfirmModal";
+import CursorPager from "../../components/CursorPager";
 import { useToast } from "../../context/ToastContext";
 import { api } from "../../api";
 import { formatNaira, formatDate } from "../../utils/helpers";
-import { FiAlertCircle, FiTrash2, FiChevronDown, FiChevronUp, FiGlobe, FiEdit2, FiCheck, FiX } from "react-icons/fi";
+import { FiAlertCircle, FiTrash2, FiChevronDown, FiChevronUp, FiGlobe, FiEdit2, FiCheck, FiX, FiSearch } from "react-icons/fi";
 
 const TABS = ["Developers", "Usage"];
 const STATUS_OPTIONS = ["pending", "approved", "suspended"];
@@ -120,8 +121,11 @@ const DeveloperRow = ({ dev, onStatusChange }) => {
                   <div key={k.id} className={`flex items-center justify-between gap-3 px-3 py-2.5 ${i < keys.length - 1 ? "border-b border-line" : ""} ${k.status === "revoked" ? "opacity-50" : ""}`}>
                     <div className="min-w-0">
                       <p className="text-ink font-dm text-xs font-medium truncate">{k.name || "Unnamed key"} <span className="text-ink/30 font-mono">{k.keyPrefix}</span></p>
-                      <div className={`font-dm text-[11px] capitalize flex items-center gap-1.5 ${awaitingApproval ? "text-yellow-500" : "text-ink/30"}`}>
-                        <span>{k.environment} · {awaitingApproval ? "active, awaiting approval" : k.status} ·</span>
+                      <p className={`font-dm text-[11px] capitalize ${awaitingApproval ? "text-yellow-500" : "text-ink/30"}`}>
+                        {k.environment} · {awaitingApproval ? "active, awaiting approval" : k.status}
+                      </p>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <span className="text-ink/30 font-dm text-[11px] normal-case">Rate limit:</span>
                         {editingRateLimit === k.id ? (
                           <span className="flex items-center gap-1 normal-case">
                             <input
@@ -132,7 +136,7 @@ const DeveloperRow = ({ dev, onStatusChange }) => {
                               className="input-field-light !w-16 !py-0.5 !px-1.5 text-[11px]"
                               autoFocus
                             />
-                            <span>/min</span>
+                            <span className="text-ink/30 font-dm text-[11px]">/min</span>
                             <button onClick={() => saveRateLimit(k.id)} disabled={savingRateLimit} className="text-iris hover:text-iris/80 disabled:opacity-50">
                               <FiCheck size={12} />
                             </button>
@@ -141,7 +145,11 @@ const DeveloperRow = ({ dev, onStatusChange }) => {
                             </button>
                           </span>
                         ) : (
-                          <button onClick={() => startEditRateLimit(k)} className="flex items-center gap-1 normal-case hover:text-iris" title="Change rate limit">
+                          <button
+                            onClick={() => startEditRateLimit(k)}
+                            className="flex items-center gap-1 normal-case font-dm text-[11px] text-iris hover:text-iris/80 border border-iris/25 bg-iris/10 rounded-md px-1.5 py-0.5"
+                            title="Change rate limit"
+                          >
                             {k.rateLimitPerMinute}/min <FiEdit2 size={10} />
                           </button>
                         )}
@@ -177,20 +185,49 @@ const DeveloperRow = ({ dev, onStatusChange }) => {
 const AdminDeveloperPlatform = () => {
   const [tab, setTab] = useState(0);
   const [developers, setDevelopers] = useState([]);
+  const [search, setSearch] = useState("");
+  const [cursor, setCursor] = useState(null);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [history, setHistory] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const loadDevelopers = async () => {
+  const loadDevelopers = async (useCursor = null, opts = {}) => {
     setLoading(true);
     setError("");
     try {
-      const data = await api.get("/admin/developer-accounts");
+      const params = new URLSearchParams();
+      if (search.trim()) params.set("search", search.trim());
+      if (useCursor) params.set("cursor", useCursor);
+      const data = await api.get(`/admin/developer-accounts?${params.toString()}`);
       setDevelopers(data.developers || []);
+      setNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setHistory([]);
     } catch (err) {
       setError(err.message || "Could not load developer accounts.");
     }
     setLoading(false);
+  };
+
+  const handleSearch = (e) => {
+    e.preventDefault();
+    setCursor(null);
+    loadDevelopers(null);
+  };
+
+  const goNext = () => {
+    if (!nextCursor) return;
+    setHistory((h) => [...h, cursor]);
+    setCursor(nextCursor);
+    loadDevelopers(nextCursor, { keepHistory: true });
+  };
+
+  const goPrev = () => {
+    const prev = history[history.length - 1] ?? null;
+    setHistory((h) => h.slice(0, -1));
+    setCursor(prev);
+    loadDevelopers(prev, { keepHistory: true });
   };
 
   const loadAnalytics = async () => {
@@ -242,17 +279,32 @@ const AdminDeveloperPlatform = () => {
         )}
 
         {tab === 0 ? (
-          loading ? (
-            <div className="card-flat p-8 text-center text-ink/35 font-dm text-sm">Loading...</div>
-          ) : developers.length === 0 ? (
-            <div className="card-flat p-8 text-center text-ink/35 font-dm text-sm">No developers registered yet.</div>
-          ) : (
-            <div className="card-flat overflow-hidden">
-              {developers.map((dev) => (
-                <DeveloperRow key={dev._id} dev={dev} onStatusChange={handleStatusChange} />
-              ))}
-            </div>
-          )
+          <>
+            <form onSubmit={handleSearch} className="relative mb-4 max-w-sm">
+              <FiSearch size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-ink/30" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by email or company"
+                className="input-field-light pl-10"
+              />
+            </form>
+            {loading ? (
+              <div className="card-flat p-8 text-center text-ink/35 font-dm text-sm">Loading...</div>
+            ) : developers.length === 0 ? (
+              <div className="card-flat p-8 text-center text-ink/35 font-dm text-sm">
+                {search ? "No developers match this search." : "No developers registered yet."}
+              </div>
+            ) : (
+              <div className="card-flat overflow-hidden">
+                {developers.map((dev) => (
+                  <DeveloperRow key={dev._id} dev={dev} onStatusChange={handleStatusChange} />
+                ))}
+              </div>
+            )}
+            <CursorPager canPrev={history.length > 0} canNext={!!nextCursor} onPrev={goPrev} onNext={goNext} loading={loading} />
+          </>
         ) : loading || !analytics ? (
           <div className="card-flat p-8 text-center text-ink/35 font-dm text-sm">Loading...</div>
         ) : (

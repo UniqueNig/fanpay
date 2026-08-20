@@ -9,6 +9,10 @@ import { generateReferralCode, grantWelcomeBonusIfEnabled, linkReferral } from "
 
 const router = Router();
 
+// Escapes regex special characters in free-text search input before it's
+// used to build a RegExp (matches the same guard in routes/admin.js).
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // 10 digits total, matching NUBAN length — "0" + a 9-digit random number.
 function generateAccountNumber() {
   return "0" + Math.floor(Math.random() * 900000000 + 100000000);
@@ -67,6 +71,48 @@ router.get("/me", requireAuth, async (req, res, next) => {
           ...sanitizeMeta(tx.meta),
         })),
       },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Paginated version of the transactions embedded in GET /me (which stays
+// capped at 200 for that combined profile+preview payload) — this is what
+// the dedicated Transactions page uses, so a long-tenured user can actually
+// reach transactions older than their 200 most recent.
+router.get("/me/transactions", requireAuth, async (req, res, next) => {
+  try {
+    const { cursor = "", limit = "20", type = "", search = "" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
+
+    const user = await User.findOne({ uid: req.uid }).select("_id").lean();
+    if (!user) throw new ApiError(404, "User record not found.");
+
+    const filter = { userId: user._id };
+    if (type === "credit" || type === "debit") filter.type = type;
+    if (search.trim()) {
+      const regex = new RegExp(escapeRegex(search.trim()), "i");
+      filter.$or = [{ title: regex }, { reference: regex }];
+    }
+
+    const total = await Transaction.countDocuments(filter);
+    const docs = await Transaction.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+
+    res.json({
+      transactions: docs.map((tx) => ({
+        id: tx.reference,
+        type: tx.type,
+        title: tx.title,
+        amount: tx.amount,
+        date: tx.createdAt,
+        category: tx.category,
+        reference: tx.reference,
+        ...sanitizeMeta(tx.meta),
+      })),
+      nextCursor,
     });
   } catch (err) {
     next(err);

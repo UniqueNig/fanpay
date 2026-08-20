@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import AdminLayout from "../../components/AdminLayout";
+import CursorPager from "../../components/CursorPager";
 import { api } from "../../api";
 import { formatDate } from "../../utils/helpers";
 import { FiAlertCircle, FiSend, FiMail, FiMessageSquare } from "react-icons/fi";
@@ -7,24 +8,43 @@ import { FiAlertCircle, FiSend, FiMail, FiMessageSquare } from "react-icons/fi";
 const AdminComms = () => {
   const [channel, setChannel] = useState("email");
   const [campaigns, setCampaigns] = useState([]);
+  const [cursor, setCursor] = useState(null);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
 
-  const load = async () => {
+  const load = async (useCursor = null, opts = {}) => {
     setLoading(true);
     try {
-      const data = await api.get(`/admin/comms?channel=${channel}`);
+      const data = await api.get(`/admin/comms?channel=${channel}${useCursor ? `&cursor=${useCursor}` : ""}`);
       setCampaigns(data.campaigns || []);
+      setNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setHistory([]);
     } catch (err) {
       setError(err.message || "Failed to load campaigns.");
     }
     setLoading(false);
   };
 
-  useEffect(() => { load(); }, [channel]);
+  useEffect(() => { setCursor(null); load(null); }, [channel]);
+
+  const goNext = () => {
+    if (!nextCursor) return;
+    setHistory((h) => [...h, cursor]);
+    setCursor(nextCursor);
+    load(nextCursor, { keepHistory: true });
+  };
+
+  const goPrev = () => {
+    const prev = history[history.length - 1] ?? null;
+    setHistory((h) => h.slice(0, -1));
+    setCursor(prev);
+    load(prev, { keepHistory: true });
+  };
 
   const queue = async (e) => {
     e.preventDefault();
@@ -106,6 +126,9 @@ const AdminComms = () => {
                 </div>
               </div>
             ))}
+            <div className="p-4">
+              <CursorPager canPrev={history.length > 0} canNext={!!nextCursor} onPrev={goPrev} onNext={goNext} loading={loading} />
+            </div>
           </div>
         )}
       </div>

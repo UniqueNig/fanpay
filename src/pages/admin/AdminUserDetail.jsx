@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import AdminLayout from "../../components/AdminLayout";
 import TransactionDetailModal from "../../components/TransactionDetailModal";
+import CursorPager from "../../components/CursorPager";
 import { api } from "../../api";
 import { formatNaira, formatDate, formatTime } from "../../utils/helpers";
 import {
@@ -83,6 +84,12 @@ const AdminUserDetail = () => {
   const [submitting, setSubmitting] = useState(false);
   const [suspending, setSuspending] = useState(false);
 
+  const [transactions, setTransactions] = useState([]);
+  const [txLoading, setTxLoading] = useState(true);
+  const [txCursor, setTxCursor] = useState(null);
+  const [txNextCursor, setTxNextCursor] = useState(null);
+  const [txHistory, setTxHistory] = useState([]);
+
   const load = async () => {
     setLoading(true);
     setError("");
@@ -95,10 +102,39 @@ const AdminUserDetail = () => {
     setLoading(false);
   };
 
+  const loadTransactions = async (useCursor = null, opts = {}) => {
+    setTxLoading(true);
+    try {
+      const data = await api.get(`/admin/users/${uid}/transactions${useCursor ? `?cursor=${useCursor}` : ""}`);
+      setTransactions(data.transactions || []);
+      setTxNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setTxHistory([]);
+    } catch (err) {
+      setActionError(err.message || "Failed to load transactions.");
+    }
+    setTxLoading(false);
+  };
+
   useEffect(() => {
     load();
+    setTxCursor(null);
+    loadTransactions(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
+
+  const txGoNext = () => {
+    if (!txNextCursor) return;
+    setTxHistory((h) => [...h, txCursor]);
+    setTxCursor(txNextCursor);
+    loadTransactions(txNextCursor, { keepHistory: true });
+  };
+
+  const txGoPrev = () => {
+    const prev = txHistory[txHistory.length - 1] ?? null;
+    setTxHistory((h) => h.slice(0, -1));
+    setTxCursor(prev);
+    loadTransactions(prev, { keepHistory: true });
+  };
 
   const handleAdjust = async ({ amount, reason }) => {
     setSubmitting(true);
@@ -115,6 +151,8 @@ const AdminUserDetail = () => {
       );
       setAdjustType(null);
       load();
+      setTxCursor(null);
+      loadTransactions(null);
     } catch (err) {
       setActionError(err.message || "Failed to adjust wallet.");
     }
@@ -135,10 +173,6 @@ const AdminUserDetail = () => {
     }
     setSuspending(false);
   };
-
-  const transactions = user?.transactions
-    ? [...user.transactions].sort((a, b) => new Date(b.date) - new Date(a.date))
-    : [];
 
   return (
     <AdminLayout>
@@ -288,7 +322,9 @@ const AdminUserDetail = () => {
             <div>
               <h2 className="font-syne font-semibold text-ink text-base mb-4">Transaction History</h2>
               <div className="card-flat overflow-hidden">
-                {transactions.length === 0 ? (
+                {txLoading ? (
+                  <div className="py-12 text-center text-ink/35 font-dm text-sm">Loading transactions...</div>
+                ) : transactions.length === 0 ? (
                   <div className="py-12 text-center text-ink/35 font-dm text-sm">No transactions yet</div>
                 ) : (
                   transactions.map((tx, i) => (
@@ -324,6 +360,7 @@ const AdminUserDetail = () => {
                   ))
                 )}
               </div>
+              <CursorPager canPrev={txHistory.length > 0} canNext={!!txNextCursor} onPrev={txGoPrev} onNext={txGoNext} loading={txLoading} />
             </div>
           </>
         )}

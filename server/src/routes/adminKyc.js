@@ -28,10 +28,13 @@ function signedUrl(publicId) {
 router.get("/", requireAdmin, async (req, res, next) => {
   try {
     assertCloudinaryConfigured();
-    const { status = "pending" } = req.query;
+    const { status = "pending", cursor = "", limit = "20" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
     const filter = status === "all" ? {} : { status };
 
-    const docs = await KycSubmission.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+    const total = await KycSubmission.countDocuments(filter);
+    const docs = await KycSubmission.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
     const uids = docs.map((d) => d.uid);
     const users = await User.find({ uid: { $in: uids } }).select("uid fullName email phone").lean();
     const userByUid = Object.fromEntries(users.map((u) => [u.uid, u]));
@@ -60,7 +63,8 @@ router.get("/", requireAdmin, async (req, res, next) => {
       })
     );
 
-    res.json({ submissions });
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+    res.json({ submissions, nextCursor });
   } catch (err) {
     next(err);
   }

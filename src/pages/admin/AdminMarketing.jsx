@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import AdminLayout from "../../components/AdminLayout";
 import ConfirmModal from "../../components/ConfirmModal";
+import CursorPager from "../../components/CursorPager";
 import { useToast } from "../../context/ToastContext";
 import { api } from "../../api";
 import { formatDate, formatNaira } from "../../utils/helpers";
@@ -18,6 +19,9 @@ const AdminMarketing = () => {
   // Coupons
   const [coupons, setCoupons] = useState([]);
   const [couponsLoading, setCouponsLoading] = useState(true);
+  const [couponsCursor, setCouponsCursor] = useState(null);
+  const [couponsNextCursor, setCouponsNextCursor] = useState(null);
+  const [couponsHistory, setCouponsHistory] = useState([]);
   const [code, setCode] = useState("");
   const [type, setType] = useState("percent");
   const [value, setValue] = useState("");
@@ -26,6 +30,9 @@ const AdminMarketing = () => {
   // Notifications
   const [notifications, setNotifications] = useState([]);
   const [notifLoading, setNotifLoading] = useState(true);
+  const [notifCursor, setNotifCursor] = useState(null);
+  const [notifNextCursor, setNotifNextCursor] = useState(null);
+  const [notifHistory, setNotifHistory] = useState([]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
@@ -33,43 +40,116 @@ const AdminMarketing = () => {
   // Referrals & Welcome Bonuses
   const [referrals, setReferrals] = useState([]);
   const [referralSummary, setReferralSummary] = useState(null);
+  const [referralsCursor, setReferralsCursor] = useState(null);
+  const [referralsNextCursor, setReferralsNextCursor] = useState(null);
+  const [referralsHistory, setReferralsHistory] = useState([]);
   const [bonuses, setBonuses] = useState([]);
   const [bonusSummary, setBonusSummary] = useState(null);
+  const [bonusesCursor, setBonusesCursor] = useState(null);
+  const [bonusesNextCursor, setBonusesNextCursor] = useState(null);
+  const [bonusesHistory, setBonusesHistory] = useState([]);
   const [growthLoading, setGrowthLoading] = useState(true);
   const [growthLoaded, setGrowthLoaded] = useState(false);
   const [reviewTarget, setReviewTarget] = useState(null); // { id, action: "approve"|"reject" }
   const [reviewing, setReviewing] = useState(false);
 
-  const loadCoupons = async () => {
+  const loadCoupons = async (useCursor = null, opts = {}) => {
     setCouponsLoading(true);
     try {
-      const data = await api.get("/admin/coupons");
+      const data = await api.get(`/admin/coupons${useCursor ? `?cursor=${useCursor}` : ""}`);
       setCoupons(data.coupons || []);
+      setCouponsNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setCouponsHistory([]);
     } catch (err) { setError(err.message); }
     setCouponsLoading(false);
   };
 
-  const loadNotifications = async () => {
+  const couponsGoNext = () => {
+    if (!couponsNextCursor) return;
+    setCouponsHistory((h) => [...h, couponsCursor]);
+    setCouponsCursor(couponsNextCursor);
+    loadCoupons(couponsNextCursor, { keepHistory: true });
+  };
+  const couponsGoPrev = () => {
+    const prev = couponsHistory[couponsHistory.length - 1] ?? null;
+    setCouponsHistory((h) => h.slice(0, -1));
+    setCouponsCursor(prev);
+    loadCoupons(prev, { keepHistory: true });
+  };
+
+  const loadNotifications = async (useCursor = null, opts = {}) => {
     setNotifLoading(true);
     try {
-      const data = await api.get("/admin/notifications");
+      const data = await api.get(`/admin/notifications${useCursor ? `?cursor=${useCursor}` : ""}`);
       setNotifications(data.notifications || []);
+      setNotifNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setNotifHistory([]);
     } catch (err) { setError(err.message); }
     setNotifLoading(false);
   };
 
+  const notifGoNext = () => {
+    if (!notifNextCursor) return;
+    setNotifHistory((h) => [...h, notifCursor]);
+    setNotifCursor(notifNextCursor);
+    loadNotifications(notifNextCursor, { keepHistory: true });
+  };
+  const notifGoPrev = () => {
+    const prev = notifHistory[notifHistory.length - 1] ?? null;
+    setNotifHistory((h) => h.slice(0, -1));
+    setNotifCursor(prev);
+    loadNotifications(prev, { keepHistory: true });
+  };
+
+  const loadReferrals = async (useCursor = null, opts = {}) => {
+    try {
+      const data = await api.get(`/admin/referrals${useCursor ? `?cursor=${useCursor}` : ""}`);
+      setReferrals(data.referrals || []);
+      setReferralSummary(data.summary || null);
+      setReferralsNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setReferralsHistory([]);
+    } catch (err) { setError(err.message); }
+  };
+
+  const referralsGoNext = () => {
+    if (!referralsNextCursor) return;
+    setReferralsHistory((h) => [...h, referralsCursor]);
+    setReferralsCursor(referralsNextCursor);
+    loadReferrals(referralsNextCursor, { keepHistory: true });
+  };
+  const referralsGoPrev = () => {
+    const prev = referralsHistory[referralsHistory.length - 1] ?? null;
+    setReferralsHistory((h) => h.slice(0, -1));
+    setReferralsCursor(prev);
+    loadReferrals(prev, { keepHistory: true });
+  };
+
+  const loadBonuses = async (useCursor = null, opts = {}) => {
+    try {
+      const data = await api.get(`/admin/welcome-bonuses${useCursor ? `?cursor=${useCursor}` : ""}`);
+      setBonuses(data.bonuses || []);
+      setBonusSummary(data.summary || null);
+      setBonusesNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setBonusesHistory([]);
+    } catch (err) { setError(err.message); }
+  };
+
+  const bonusesGoNext = () => {
+    if (!bonusesNextCursor) return;
+    setBonusesHistory((h) => [...h, bonusesCursor]);
+    setBonusesCursor(bonusesNextCursor);
+    loadBonuses(bonusesNextCursor, { keepHistory: true });
+  };
+  const bonusesGoPrev = () => {
+    const prev = bonusesHistory[bonusesHistory.length - 1] ?? null;
+    setBonusesHistory((h) => h.slice(0, -1));
+    setBonusesCursor(prev);
+    loadBonuses(prev, { keepHistory: true });
+  };
+
   const loadGrowth = async () => {
     setGrowthLoading(true);
-    try {
-      const [referralsData, bonusesData] = await Promise.all([
-        api.get("/admin/referrals"),
-        api.get("/admin/welcome-bonuses"),
-      ]);
-      setReferrals(referralsData.referrals || []);
-      setReferralSummary(referralsData.summary || null);
-      setBonuses(bonusesData.bonuses || []);
-      setBonusSummary(bonusesData.summary || null);
-    } catch (err) { setError(err.message); }
+    await Promise.all([loadReferrals(), loadBonuses()]);
     setGrowthLoading(false);
     setGrowthLoaded(true);
   };
@@ -83,7 +163,7 @@ const AdminMarketing = () => {
       await api.post(`/admin/referrals/${reviewTarget.id}/${reviewTarget.action}`, {});
       showToast(reviewTarget.action === "approve" ? "Referral reward approved and paid." : "Referral rejected.", "success");
       setReviewTarget(null);
-      loadGrowth();
+      loadReferrals(referralsCursor, { keepHistory: true });
     } catch (err) {
       showToast(err.message || "Could not update this referral.", "error");
     }
@@ -97,13 +177,14 @@ const AdminMarketing = () => {
     try {
       await api.post("/admin/coupons", { code: code.trim(), type, value: Number(value) });
       setCode(""); setValue("");
+      setCouponsCursor(null);
       loadCoupons();
     } catch (err) { setError(err.message); }
     setCreating(false);
   };
 
   const toggleCoupon = async (id) => {
-    try { await api.post(`/admin/coupons/${id}`, { action: "toggle" }); loadCoupons(); }
+    try { await api.post(`/admin/coupons/${id}`, { action: "toggle" }); loadCoupons(couponsCursor, { keepHistory: true }); }
     catch (err) { setError(err.message); }
   };
 
@@ -112,7 +193,7 @@ const AdminMarketing = () => {
     try {
       await api.post(`/admin/coupons/${deleteTarget}`, { action: "delete" });
       setDeleteTarget(null);
-      loadCoupons();
+      loadCoupons(couponsCursor, { keepHistory: true });
     } catch (err) { setError(err.message); }
     setDeleting(false);
   };
@@ -124,6 +205,7 @@ const AdminMarketing = () => {
     try {
       await api.post("/admin/notifications", { title: title.trim(), body: body.trim() });
       setTitle(""); setBody("");
+      setNotifCursor(null);
       loadNotifications();
     } catch (err) { setError(err.message); }
     setSending(false);
@@ -199,6 +281,7 @@ const AdminMarketing = () => {
                 ))}
               </div>
             )}
+            <CursorPager canPrev={couponsHistory.length > 0} canNext={!!couponsNextCursor} onPrev={couponsGoPrev} onNext={couponsGoNext} loading={couponsLoading} />
           </>
         )}
 
@@ -231,6 +314,7 @@ const AdminMarketing = () => {
                 ))}
               </div>
             )}
+            <CursorPager canPrev={notifHistory.length > 0} canNext={!!notifNextCursor} onPrev={notifGoPrev} onNext={notifGoNext} loading={notifLoading} />
           </>
         )}
 
@@ -330,6 +414,9 @@ const AdminMarketing = () => {
                   </div>
                 ))}
               </div>
+              <div className="mb-6">
+                <CursorPager canPrev={referralsHistory.length > 0} canNext={!!referralsNextCursor} onPrev={referralsGoPrev} onNext={referralsGoNext} loading={growthLoading} />
+              </div>
 
               <p className="text-ink font-syne font-semibold text-sm mb-3">Welcome Bonuses</p>
               <div className="card-flat overflow-hidden">
@@ -352,6 +439,7 @@ const AdminMarketing = () => {
                   );
                 })}
               </div>
+              <CursorPager canPrev={bonusesHistory.length > 0} canNext={!!bonusesNextCursor} onPrev={bonusesGoPrev} onNext={bonusesGoNext} loading={growthLoading} />
             </>
           )
         )}

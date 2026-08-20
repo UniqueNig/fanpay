@@ -13,9 +13,16 @@ router.get(
   [query("channel").optional().isIn(["email", "sms"])],
   async (req, res, next) => {
     try {
+      const { cursor = "", limit = "20" } = req.query;
+      const pageSize = Math.min(Number(limit) || 20, 100);
+      const skip = Number(cursor) || 0;
       const filter = req.query.channel ? { channel: req.query.channel } : {};
-      const docs = await Campaign.find(filter).sort({ createdAt: -1 }).limit(50).lean();
-      res.json({ campaigns: docs.map((c) => ({ ...c, id: c._id })) });
+
+      const total = await Campaign.countDocuments(filter);
+      const docs = await Campaign.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
+      const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+
+      res.json({ campaigns: docs.map((c) => ({ ...c, id: c._id })), nextCursor });
     } catch (err) {
       next(err);
     }

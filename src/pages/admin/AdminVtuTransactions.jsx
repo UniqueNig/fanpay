@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import AdminLayout from "../../components/AdminLayout";
+import CursorPager from "../../components/CursorPager";
 import { api } from "../../api";
 import { formatNaira, formatDate, formatTime } from "../../utils/helpers";
 import {
@@ -49,29 +50,48 @@ const AdminVtuTransactions = () => {
   const [status, setStatus] = useState("all");
   const [type, setType] = useState("all");
   const [requests, setRequests] = useState([]);
+  const [cursor, setCursor] = useState(null);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [requeryingId, setRequeryingId] = useState(null);
 
-  const load = async () => {
+  const load = async (useCursor = null, opts = {}) => {
     setLoading(true);
     setError("");
     try {
-      const data = await api.get(`/admin/vtu-transactions?status=${status}&type=${type}`);
+      const data = await api.get(`/admin/vtu-transactions?status=${status}&type=${type}${useCursor ? `&cursor=${useCursor}` : ""}`);
       setRequests(data.requests || []);
+      setNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setHistory([]);
     } catch (err) {
       setError(err.message || "Failed to load VTU transactions.");
     }
     setLoading(false);
   };
 
-  useEffect(() => { load(); }, [status, type]);
+  useEffect(() => { setCursor(null); load(null); }, [status, type]);
+
+  const goNext = () => {
+    if (!nextCursor) return;
+    setHistory((h) => [...h, cursor]);
+    setCursor(nextCursor);
+    load(nextCursor, { keepHistory: true });
+  };
+
+  const goPrev = () => {
+    const prev = history[history.length - 1] ?? null;
+    setHistory((h) => h.slice(0, -1));
+    setCursor(prev);
+    load(prev, { keepHistory: true });
+  };
 
   const requery = async (requestId) => {
     setRequeryingId(requestId);
     try {
       await api.post(`/admin/vtu-transactions/${requestId}/requery`, {});
-      load();
+      load(cursor, { keepHistory: true });
     } catch (err) {
       setError(err.message || "Requery failed.");
     }
@@ -95,7 +115,7 @@ const AdminVtuTransactions = () => {
             <p className="text-ink/40 font-dm text-sm mt-1">Data, airtime & bill purchase flow via Maskawasub</p>
           </div>
           <button
-            onClick={load}
+            onClick={() => load(cursor, { keepHistory: true })}
             disabled={loading}
             className="flex items-center gap-2 bg-surface border border-line hover:bg-surface text-ink/60 hover:text-ink font-dm text-xs px-3 py-2 rounded-xl transition-colors disabled:opacity-50"
           >
@@ -205,6 +225,8 @@ const AdminVtuTransactions = () => {
             })}
           </div>
         )}
+
+        <CursorPager canPrev={history.length > 0} canNext={!!nextCursor} onPrev={goPrev} onNext={goNext} loading={loading} />
       </div>
     </AdminLayout>
   );

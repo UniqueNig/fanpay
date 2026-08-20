@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import AdminLayout from "../../components/AdminLayout";
+import CursorPager from "../../components/CursorPager";
 import { api } from "../../api";
 import { formatDate } from "../../utils/helpers";
 import { FiAlertCircle, FiKey, FiCheck, FiX } from "react-icons/fi";
@@ -15,22 +16,41 @@ const TABS = [
 const AdminPinRequests = () => {
   const [tab, setTab] = useState("pending");
   const [requests, setRequests] = useState([]);
+  const [cursor, setCursor] = useState(null);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const load = async () => {
+  const load = async (useCursor = null, opts = {}) => {
     setLoading(true);
     setError("");
     try {
-      const data = await api.get(`/admin/pin-requests?status=${tab}`);
+      const data = await api.get(`/admin/pin-requests?status=${tab}${useCursor ? `&cursor=${useCursor}` : ""}`);
       setRequests(data.requests || []);
+      setNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setHistory([]);
     } catch (err) {
       setError(err.message || "Failed to load requests.");
     }
     setLoading(false);
   };
 
-  useEffect(() => { load(); }, [tab]);
+  useEffect(() => { setCursor(null); load(null); }, [tab]);
+
+  const goNext = () => {
+    if (!nextCursor) return;
+    setHistory((h) => [...h, cursor]);
+    setCursor(nextCursor);
+    load(nextCursor, { keepHistory: true });
+  };
+
+  const goPrev = () => {
+    const prev = history[history.length - 1] ?? null;
+    setHistory((h) => h.slice(0, -1));
+    setCursor(prev);
+    load(prev, { keepHistory: true });
+  };
 
   const resolve = async (id, action) => {
     try {
@@ -89,6 +109,8 @@ const AdminPinRequests = () => {
             ))}
           </div>
         )}
+
+        <CursorPager canPrev={history.length > 0} canNext={!!nextCursor} onPrev={goPrev} onNext={goNext} loading={loading} />
       </div>
     </AdminLayout>
   );

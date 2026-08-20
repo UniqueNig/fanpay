@@ -15,7 +15,18 @@ const router = Router();
 // live-mode gate) or to "suspended".
 router.get("/developer-accounts", requireAdmin, async (req, res, next) => {
   try {
-    const developers = await DeveloperAccount.find().sort({ createdAt: -1 }).lean();
+    const { search = "", cursor = "", limit = "20" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
+
+    const filter = {};
+    if (search.trim()) {
+      const regex = new RegExp(search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      filter.$or = [{ email: regex }, { companyName: regex }];
+    }
+
+    const total = await DeveloperAccount.countDocuments(filter);
+    const developers = await DeveloperAccount.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
     const keys = await ApiKey.find({ developerAccountId: { $in: developers.map((d) => d._id) } })
       .select("developerAccountId environment status")
       .lean();
@@ -33,6 +44,8 @@ router.get("/developer-accounts", requireAdmin, async (req, res, next) => {
       keysByDeveloper.get(id).push(k);
     }
 
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+
     res.json({
       developers: developers.map((d) => {
         const devKeys = keysByDeveloper.get(d._id.toString()) || [];
@@ -43,6 +56,7 @@ router.get("/developer-accounts", requireAdmin, async (req, res, next) => {
           walletBalance: balanceByUid.get(d.uid) ?? 0,
         };
       }),
+      nextCursor,
     });
   } catch (err) {
     next(err);

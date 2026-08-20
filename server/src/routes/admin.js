@@ -141,7 +141,11 @@ router.get("/users", requireAdmin, async (req, res, next) => {
 
     const total = await User.countDocuments(filter);
     const users = await User.find(filter)
-      .sort({ createdAt: -1 })
+      // _id as a tiebreaker: createdAt alone isn't unique enough when several
+      // users are created within the same millisecond, which makes skip/limit
+      // pagination silently duplicate or skip rows across pages (caught via
+      // real-DB verification on SystemLog, which hits this constantly).
+      .sort({ createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(pageSize)
       .select("uid fullName email phone balance accountNumber createdAt suspended")
@@ -185,8 +189,6 @@ router.get("/users/:uid", requireAdmin, async (req, res, next) => {
     const user = await User.findOne({ uid: req.params.uid }).select("-transactionPinHash").lean();
     if (!user) throw new ApiError(404, "User not found.");
 
-    const transactions = await Transaction.find({ userId: user._id }).sort({ createdAt: -1 }).limit(200).lean();
-
     const developerAccount = await DeveloperAccount.findOne({ uid: user.uid }).lean();
     let developer = null;
     if (developerAccount) {
@@ -205,7 +207,29 @@ router.get("/users/:uid", requireAdmin, async (req, res, next) => {
       };
     }
 
-    res.json({ user: { ...user, transactions: transactions.map(shapeTx), developer } });
+    res.json({ user: { ...user, developer } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Split out from GET /users/:uid (which used to embed a flat 200-transaction
+// cap) so the admin can actually reach a long-tenured user's older
+// transactions instead of them being permanently unreachable past #200.
+router.get("/users/:uid/transactions", requireAdmin, async (req, res, next) => {
+  try {
+    const { cursor = "", limit = "20" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
+
+    const user = await User.findOne({ uid: req.params.uid }).select("_id").lean();
+    if (!user) throw new ApiError(404, "User not found.");
+
+    const total = await Transaction.countDocuments({ userId: user._id });
+    const docs = await Transaction.find({ userId: user._id }).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(pageSize).lean();
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+
+    res.json({ transactions: docs.map(shapeTx), nextCursor });
   } catch (err) {
     next(err);
   }
@@ -297,7 +321,7 @@ router.get("/transactions", requireAdmin, async (req, res, next) => {
     const [countResult] = await Transaction.aggregate([...pipeline, { $count: "total" }]);
     const total = countResult?.total || 0;
 
-    pipeline.push({ $sort: { createdAt: -1 } }, { $skip: skip }, { $limit: pageSize });
+    pipeline.push({ $sort: { createdAt: -1, _id: -1 } }, { $skip: skip }, { $limit: pageSize });
     const docs = await Transaction.aggregate(pipeline);
 
     const transactions = docs.map((tx) => ({
