@@ -7,6 +7,7 @@ import { getSettings, assertNotMaintenance, assertServiceEnabled } from "../../s
 import { requireApiKeyAndBalance, debitThenPurchaseApi, rejectSimulateOnLive } from "../../services/apiPurchase.js";
 import { sandboxBuyExamPin } from "../../services/sandboxProvider.js";
 import { Transaction } from "../../models/Transaction.js";
+import { findIdempotentReplayTxn, recordIdempotencyKey } from "../../services/idempotency.js";
 
 // Third-party equivalent of routes/vtu.js's GET /exam-plans and POST /exam.
 // Not in the developer API at all before this (2026-08-19). Unlike VTpass's
@@ -50,6 +51,21 @@ router.post(
   async (req, res, next) => {
     if (!checkValidation(req, res)) return;
     try {
+      const idempotencyKey = req.headers["idempotency-key"];
+      const replayTxn = await findIdempotentReplayTxn(req.developer._id, idempotencyKey);
+      if (replayTxn) {
+        return res.json({
+          success: true,
+          status: replayTxn.meta?.deliveryStatus || "processing",
+          requestId: replayTxn.reference.slice(replayTxn.reference.indexOf("-") + 1),
+          reference: replayTxn.reference,
+          pin: replayTxn.meta?.pin || null,
+          serialNumber: replayTxn.meta?.serialNumber || null,
+          amountCharged: replayTxn.amount,
+          replayed: true,
+        });
+      }
+
       const { serviceID, variationCode, simulate } = req.body;
       rejectSimulateOnLive(req.apiKey, simulate);
 
@@ -88,6 +104,7 @@ router.post(
         { reference: ref },
         { $set: { "meta.deliveryStatus": deliveryStatus, "meta.pin": pinCode, "meta.serialNumber": serialNumber } }
       );
+      await recordIdempotencyKey(req.developer._id, idempotencyKey, ref);
 
       res.json({ success: true, status: deliveryStatus, requestId, reference: ref, pin: pinCode, serialNumber, amountCharged: chargeAmount });
     } catch (err) {

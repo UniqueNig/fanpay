@@ -8,6 +8,7 @@ import { getSettings, assertNotMaintenance, assertServiceEnabled } from "../../s
 import { requireApiKeyAndBalance, debitThenPurchaseApi, rejectSimulateOnLive } from "../../services/apiPurchase.js";
 import { sandboxBuyData } from "../../services/sandboxProvider.js";
 import { Transaction } from "../../models/Transaction.js";
+import { findIdempotentReplayTxn, recordIdempotencyKey } from "../../services/idempotency.js";
 
 const router = Router();
 
@@ -34,6 +35,19 @@ router.post(
   async (req, res, next) => {
     if (!checkValidation(req, res)) return;
     try {
+      const idempotencyKey = req.headers["idempotency-key"];
+      const replayTxn = await findIdempotentReplayTxn(req.developer._id, idempotencyKey);
+      if (replayTxn) {
+        return res.json({
+          success: true,
+          status: replayTxn.meta?.deliveryStatus || "processing",
+          requestId: replayTxn.reference.slice(replayTxn.reference.indexOf("-") + 1),
+          reference: replayTxn.reference,
+          amountCharged: replayTxn.amount,
+          replayed: true,
+        });
+      }
+
       const { network, phone, variationCode, simulate } = req.body;
       rejectSimulateOnLive(req.apiKey, simulate);
       const networkKey = network.toLowerCase();
@@ -80,6 +94,7 @@ router.post(
         { reference: ref },
         { $set: { "meta.providerId": result?.id, "meta.deliveryStatus": result?.Status, "meta.apiResponse": result?.api_response } }
       );
+      await recordIdempotencyKey(req.developer._id, idempotencyKey, ref);
 
       res.json({ success: true, status: result?.Status, requestId, reference: ref, amountCharged: chargeAmount });
     } catch (err) {

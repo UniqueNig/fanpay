@@ -5,6 +5,7 @@ import { creditWallet } from "../services/wallet.js";
 import { maskawasubRequery } from "../services/maskawasub.js";
 import { setsubFindTransaction } from "../services/setsub.js";
 import { SystemLog } from "../models/SystemLog.js";
+import { queueWebhookDeliveryForTransaction } from "../services/webhooks.js";
 
 const PENDING_STATUSES = ["pending", "initiated", "processing"];
 // VTpass used "delivered"; Maskawasub (DATA- only now) uses "successful".
@@ -34,6 +35,15 @@ async function applyFinalStatus(txn, status) {
   }
   txn.meta = { ...txn.meta, deliveryStatus: status };
   await txn.save();
+
+  // Only meaningful for a developer-API purchase — a consumer-app purchase
+  // has no webhook URL to notify, and queueWebhookDeliveryForTransaction is
+  // itself a no-op for those (checks meta.source). Never let a webhook
+  // queueing failure block the actual status update above, which already
+  // happened by this point.
+  await queueWebhookDeliveryForTransaction(txn).catch((err) => {
+    console.error(`Failed to queue webhook for ${txn.reference}:`, err.message);
+  });
 }
 
 // Which Maskawasub endpoint a transaction's status lives at — kept for

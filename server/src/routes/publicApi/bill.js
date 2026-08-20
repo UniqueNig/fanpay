@@ -8,6 +8,7 @@ import { getSettings, assertNotMaintenance, assertServiceEnabled } from "../../s
 import { requireApiKeyAndBalance, debitThenPurchaseApi, rejectSimulateOnLive } from "../../services/apiPurchase.js";
 import { sandboxVerifyMeter, sandboxVerifyCable, sandboxPayElectricity, sandboxBuyCable } from "../../services/sandboxProvider.js";
 import { Transaction } from "../../models/Transaction.js";
+import { findIdempotentReplayTxn, recordIdempotencyKey } from "../../services/idempotency.js";
 
 // Third-party equivalent of routes/vtu.js's /verify-cable, /verify-
 // electricity, and POST /bill — electricity and cable weren't in the
@@ -90,6 +91,20 @@ router.post(
   async (req, res, next) => {
     if (!checkValidation(req, res)) return;
     try {
+      const idempotencyKey = req.headers["idempotency-key"];
+      const replayTxn = await findIdempotentReplayTxn(req.developer._id, idempotencyKey);
+      if (replayTxn) {
+        return res.json({
+          success: true,
+          status: replayTxn.meta?.deliveryStatus || "processing",
+          requestId: replayTxn.reference.slice(replayTxn.reference.indexOf("-") + 1),
+          reference: replayTxn.reference,
+          amountCharged: replayTxn.amount,
+          electricityToken: replayTxn.meta?.electricityToken || null,
+          replayed: true,
+        });
+      }
+
       const { billType, provider, meterNumber, smartCardNumber, amount, meterType, variationCode, accountName, simulate } = req.body;
       rejectSimulateOnLive(req.apiKey, simulate);
 
@@ -167,6 +182,7 @@ router.post(
         { reference: ref },
         { $set: { "meta.deliveryStatus": deliveryStatus, "meta.electricityToken": electricityToken } }
       );
+      await recordIdempotencyKey(req.developer._id, idempotencyKey, ref);
 
       res.json({ success: true, status: deliveryStatus, requestId, reference: ref, amountCharged: chargeAmount, electricityToken });
     } catch (err) {

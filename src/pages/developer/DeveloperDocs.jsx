@@ -51,6 +51,7 @@ const TOC = [
   { id: "sandbox-balance", label: "Sandbox Balance" },
   { id: "simulating", label: "Simulating Outcomes" },
   { id: "test-data", label: "Test Data" },
+  { id: "idempotency", label: "Idempotency Keys" },
   { id: "rate-limits", label: "Rate Limits" },
   { id: "errors", label: "Errors" },
   { id: "airtime", label: "Airtime" },
@@ -59,6 +60,7 @@ const TOC = [
   { id: "cable", label: "Cable TV" },
   { id: "exam", label: "WAEC & JAMB" },
   { id: "transactions", label: "Checking a Transaction" },
+  { id: "webhooks", label: "Webhooks" },
   { id: "coming-later", label: "Coming Later" },
 ];
 
@@ -178,6 +180,27 @@ WAEC / JAMB                         no number needed — just a valid variationC
           <strong>This is sandbox-only.</strong> A live key hits the real network — a made-up meter or smartcard number will
           genuinely fail verification there, the same way it would on FanFi's own consumer app. Don't carry a sandbox test
           number into a live integration expecting it to work.
+        </p>
+      </Section>
+
+      <Section id="idempotency" title="Idempotency Keys">
+        <p className="text-ink/60 font-dm text-sm">
+          Every purchase reference is generated server-side, so if a request times out and you genuinely don't know whether it
+          landed, a blind retry can create a second, separately-charged purchase. Send an <Code>Idempotency-Key</Code> header —
+          any string you generate, unique per purchase attempt — on <Code>POST /airtime</Code>, <Code>/data</Code>,{" "}
+          <Code>/bill</Code>, and <Code>/exam</Code>, and a retry with the <strong>same key</strong> replays the original
+          result instead of purchasing again.
+        </p>
+        <CodeBlock>{`curl -X POST ${BASE_URL}/airtime \\
+  -H "X-Api-Key: fk_sandbox_..." \\
+  -H "Idempotency-Key: order-48213-attempt-1" \\
+  -H "Content-Type: application/json" \\
+  -d '{"network":"mtn","phone":"08012345678","amount":500}'`}</CodeBlock>
+        <p className="text-ink/60 font-dm text-sm">
+          A replayed response looks exactly like a normal success response, plus <Code>"replayed": true</Code> so you can tell
+          the two apart if you're logging. Keys are scoped to your own developer account (no collision risk with anyone else's
+          key strings) and expire after 24 hours — reuse a key beyond that window and it's treated as a fresh purchase. Entirely
+          optional: omit the header and every request is purchased independently, as before.
         </p>
       </Section>
 
@@ -391,8 +414,10 @@ Content-Type: application/json
         <p className="text-ink/60 font-dm text-sm">
           Every live purchase (and a sandbox one simulated as <Code>"pending"</Code>) comes back reporting{" "}
           <Code>"status": "processing"</Code>, not a final outcome — poll this endpoint with the <Code>reference</Code> from
-          the purchase response to find out what actually happened. There's no webhook yet (see Coming Later), so this is
-          currently the only way to know for sure.
+          the purchase response to find out what actually happened, or configure a{" "}
+          <a href="#webhooks" className="text-iris hover:underline">webhook</a> and skip polling entirely. This endpoint is
+          always accurate regardless — a webhook delivery failing doesn't change what actually happened, only whether you
+          heard about it proactively.
         </p>
         <CodeBlock>{`GET ${BASE_URL}/transactions/AIR-1785...
 X-Api-Key: fk_sandbox_...
@@ -413,20 +438,56 @@ X-Api-Key: fk_sandbox_...
         </p>
       </Section>
 
+      <Section id="webhooks" title="Webhooks">
+        <p className="text-ink/60 font-dm text-sm">
+          Configure a URL on your{" "}
+          <Link to="/developer" className="text-iris hover:underline">Developer API</Link> page and FanFi POSTs a{" "}
+          <Code>purchase.updated</Code> event to it the moment a purchase you made resolves — no polling required. Only
+          developer-API purchases trigger this; there's nothing to configure for your own personal dashboard purchases.
+        </p>
+        <CodeBlock>{`POST https://yourapp.com/webhooks/fanfi
+Content-Type: application/json
+X-FanFi-Signature: 3f9a1b...   // HMAC-SHA256 of the raw body below, using your webhook secret
+
+{
+  "event": "purchase.updated",
+  "reference": "AIR-1785...",
+  "status": "success",
+  "amount": 500,
+  "timestamp": "2026-08-19T12:03:41.000Z"
+}`}</CodeBlock>
+        <p className="text-ink/60 font-dm text-sm">
+          Verify <Code>X-FanFi-Signature</Code> before trusting a delivery — it's an HMAC-SHA256 of the exact raw request body,
+          signed with the secret shown on your Developer API page (only after you save a webhook URL there for the first
+          time).
+        </p>
+        <CodeBlock>{`// Node.js example
+const crypto = require("crypto");
+const expected = crypto.createHmac("sha256", YOUR_WEBHOOK_SECRET)
+  .update(rawRequestBody) // the raw bytes, before you JSON.parse them
+  .digest("hex");
+if (expected !== req.headers["x-fanfi-signature"]) {
+  return res.status(401).send("Invalid signature");
+}`}</CodeBlock>
+        <p className="text-ink/60 font-dm text-sm">
+          If your endpoint doesn't respond with a <Code>2xx</Code> status, delivery is retried up to 5 times, backing off — 1
+          minute, 5 minutes, 30 minutes, 2 hours, then 6 hours — before being marked permanently failed. You can see the
+          outcome of every attempt (including raw HTTP status codes) on your Developer API page under Recent Deliveries.
+          Regenerating your secret invalidates the old one immediately — update your verification code before doing so, not
+          after.
+        </p>
+      </Section>
+
       <Section id="coming-later" title="Coming Later">
         <p className="text-ink/40 font-dm text-sm">
-          Outbound webhooks for async delivery confirmation — polling <a href="#transactions" className="text-iris hover:underline">GET /transactions/:reference</a> is
-          the only option right now.
-        </p>
-        <p className="text-ink/40 font-dm text-sm">
-          A client-supplied idempotency key. Right now, every purchase reference is generated server-side, so a network retry
-          after a timeout — where you genuinely don't know if the first request landed — can create a second, separately-charged
-          purchase. Until this exists: on a suspected timeout, check <Code>GET /transactions/:reference</Code> for a very recent
-          purchase of the same kind before retrying, rather than retrying blind.
-        </p>
-        <p className="text-ink/40 font-dm text-sm">
-          Recoverable electricity tokens and WAEC/JAMB pins for a purchase that came back with a null one — currently, if it's
-          not in the immediate purchase response, there's no confirmed way to fetch it after the fact.
+          Recoverable electricity tokens and WAEC/JAMB pins for a purchase that came back with a null one. Investigated this
+          directly (2026-08-20): Setsub's own transaction-lookup endpoint — the same one <a href="#transactions" className="text-iris hover:underline">Checking a Transaction</a> and
+          the reconciliation job that resolves <Code>"processing"</Code> purchases both rely on — appears to be a rolling,
+          limited-window list rather than a permanent record; even purchases confirmed successful just days earlier no longer
+          showed up in it when checked. That means there's currently no reliable way to recover a token/pin after the fact, even
+          on FanFi's own backend, not just an API limitation on this side — if it's not in the immediate purchase response or
+          the webhook payload above, treat it as unrecoverable for now. Revisiting this depends on hearing back from Setsub on
+          whether a more permanent per-reference lookup exists.
         </p>
       </Section>
     </div>

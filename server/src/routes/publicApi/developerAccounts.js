@@ -5,6 +5,7 @@ import { requireAuth } from "../../middleware/auth.js";
 import { ApiError } from "../../middleware/errorHandler.js";
 import { DeveloperAccount } from "../../models/DeveloperAccount.js";
 import { ApiKey } from "../../models/ApiKey.js";
+import { WebhookDelivery } from "../../models/WebhookDelivery.js";
 
 // Management of a developer's own account/keys — gated by requireAuth (the
 // consumer app's Firebase session), not requireApiKey. A developer is still
@@ -66,6 +67,89 @@ router.get("/account", requireAuth, async (req, res, next) => {
         status: k.status, lastUsedAt: k.lastUsedAt, rateLimitPerMinute: k.rateLimitPerMinute, createdAt: k.createdAt,
       })),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Sets/updates the URL that "purchase.updated" events (jobs/reconcileVtu.js,
+// once a developer-API purchase resolves) get POSTed to. Generates a secret
+// on first setup only — changing the URL alone doesn't rotate it, since a
+// developer's already-deployed verification code depends on it staying the
+// same; use POST /webhook/regenerate-secret for that explicitly.
+router.post(
+  "/webhook",
+  requireAuth,
+  [body("webhookUrl").isURL({ require_protocol: true }).withMessage("Enter a full URL, e.g. https://example.com/webhooks/fanfi")],
+  async (req, res, next) => {
+    if (!checkValidation(req, res)) return;
+    try {
+      const developer = await DeveloperAccount.findOne({ uid: req.uid });
+      if (!developer) throw new ApiError(404, "Register as a developer first.");
+
+      developer.webhookUrl = req.body.webhookUrl.trim();
+      if (!developer.webhookSecret) {
+        developer.webhookSecret = crypto.randomBytes(32).toString("base64url");
+      }
+      await developer.save();
+      res.json({ success: true, webhookUrl: developer.webhookUrl, webhookSecret: developer.webhookSecret });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post("/webhook/regenerate-secret", requireAuth, async (req, res, next) => {
+  try {
+    const developer = await DeveloperAccount.findOne({ uid: req.uid });
+    if (!developer) throw new ApiError(404, "Register as a developer first.");
+    if (!developer.webhookUrl) throw new ApiError(400, "Set a webhook URL before generating a secret.");
+
+    developer.webhookSecret = crypto.randomBytes(32).toString("base64url");
+    await developer.save();
+    res.json({ success: true, webhookSecret: developer.webhookSecret });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/webhook/disable", requireAuth, async (req, res, next) => {
+  try {
+    const developer = await DeveloperAccount.findOne({ uid: req.uid });
+    if (!developer) throw new ApiError(404, "Register as a developer first.");
+
+    developer.webhookUrl = null;
+    developer.webhookSecret = null;
+    await developer.save();
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Paginated delivery history — a developer's own way to see what was sent
+// and whether it succeeded, independent of whether they built their own
+// logging on the receiving end.
+router.get("/webhook-deliveries", requireAuth, async (req, res, next) => {
+  try {
+    const developer = await DeveloperAccount.findOne({ uid: req.uid }).select("_id").lean();
+    if (!developer) throw new ApiError(404, "Register as a developer first.");
+
+    const { cursor = "", limit = "20" } = req.query;
+    const pageSize = Math.min(Number(limit) || 20, 100);
+    const skip = Number(cursor) || 0;
+
+    const filter = { developerAccountId: developer._id };
+    const total = await WebhookDelivery.countDocuments(filter);
+    const docs = await WebhookDelivery.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(pageSize)
+      .select("-payload")
+      .lean();
+    const nextCursor = skip + pageSize < total ? String(skip + pageSize) : null;
+
+    res.json({ deliveries: docs.map((d) => ({ ...d, id: d._id })), nextCursor });
   } catch (err) {
     next(err);
   }

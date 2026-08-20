@@ -2,11 +2,12 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import DashboardLayout from "../../components/DashboardLayout";
 import ConfirmModal from "../../components/ConfirmModal";
+import CursorPager from "../../components/CursorPager";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { api } from "../../api";
-import { formatNaira } from "../../utils/helpers";
-import { FiCode, FiCopy, FiCheck, FiPlusCircle, FiTrash2, FiAlertCircle, FiBook, FiGlobe } from "react-icons/fi";
+import { formatNaira, formatDate } from "../../utils/helpers";
+import { FiCode, FiCopy, FiCheck, FiPlusCircle, FiTrash2, FiAlertCircle, FiBook, FiGlobe, FiSend } from "react-icons/fi";
 
 // Register, generate/revoke sandbox and live API keys, see your own wallet
 // balance. Sandbox keys work immediately; live keys need a website URL on
@@ -42,6 +43,47 @@ const DeveloperPortal = () => {
 
   const [resettingSandbox, setResettingSandbox] = useState(false);
 
+  const [webhookUrl, setWebhookUrl] = useState("");
+  const [savingWebhook, setSavingWebhook] = useState(false);
+  const [regeneratingSecret, setRegeneratingSecret] = useState(false);
+  const [disablingWebhook, setDisablingWebhook] = useState(false);
+  const [showSecret, setShowSecret] = useState(false);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+
+  const [deliveries, setDeliveries] = useState([]);
+  const [deliveriesLoading, setDeliveriesLoading] = useState(true);
+  const [deliveriesCursor, setDeliveriesCursor] = useState(null);
+  const [deliveriesNextCursor, setDeliveriesNextCursor] = useState(null);
+  const [deliveriesHistory, setDeliveriesHistory] = useState([]);
+
+  const loadDeliveries = async (useCursor = null, opts = {}) => {
+    setDeliveriesLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (useCursor) params.set("cursor", useCursor);
+      const data = await api.get(`/developer/webhook-deliveries?${params.toString()}`);
+      setDeliveries(data.deliveries || []);
+      setDeliveriesNextCursor(data.nextCursor || null);
+      if (!opts.keepHistory) setDeliveriesHistory([]);
+    } catch {
+      // Secondary data — a failed load here shouldn't block the rest of the page.
+    }
+    setDeliveriesLoading(false);
+  };
+
+  const deliveriesGoNext = () => {
+    if (!deliveriesNextCursor) return;
+    setDeliveriesHistory((h) => [...h, deliveriesCursor]);
+    setDeliveriesCursor(deliveriesNextCursor);
+    loadDeliveries(deliveriesNextCursor, { keepHistory: true });
+  };
+  const deliveriesGoPrev = () => {
+    const prev = deliveriesHistory[deliveriesHistory.length - 1] ?? null;
+    setDeliveriesHistory((h) => h.slice(0, -1));
+    setDeliveriesCursor(prev);
+    loadDeliveries(prev, { keepHistory: true });
+  };
+
   const load = async () => {
     setLoading(true);
     setError("");
@@ -49,7 +91,9 @@ const DeveloperPortal = () => {
       const data = await api.get("/developer/account");
       setDeveloper(data.developer);
       setWebsiteUrl(data.developer?.websiteUrl || "");
+      setWebhookUrl(data.developer?.webhookUrl || "");
       setKeys(data.keys || []);
+      if (data.developer) loadDeliveries(null);
     } catch (err) {
       if (err.message?.includes("Not registered")) {
         setDeveloper(null);
@@ -128,6 +172,51 @@ const DeveloperPortal = () => {
       setError(err.message || "Could not reset sandbox balance.");
     }
     setResettingSandbox(false);
+  };
+
+  const handleSaveWebhook = async (e) => {
+    e.preventDefault();
+    setSavingWebhook(true);
+    setError("");
+    try {
+      await api.post("/developer/webhook", { webhookUrl: webhookUrl.trim() });
+      showToast("Webhook URL saved.", "success");
+      await load();
+    } catch (err) {
+      setError(err.message || "Could not save webhook URL. Check the URL and try again.");
+    }
+    setSavingWebhook(false);
+  };
+
+  const handleRegenerateSecret = async () => {
+    setRegeneratingSecret(true);
+    try {
+      await api.post("/developer/webhook/regenerate-secret", {});
+      showToast("Secret regenerated — update your verification code with the new value.", "success");
+      await load();
+    } catch (err) {
+      setError(err.message || "Could not regenerate the secret.");
+    }
+    setRegeneratingSecret(false);
+  };
+
+  const handleDisableWebhook = async () => {
+    setDisablingWebhook(true);
+    try {
+      await api.post("/developer/webhook/disable", {});
+      showToast("Webhook disabled.", "success");
+      setWebhookUrl("");
+      await load();
+    } catch (err) {
+      setError(err.message || "Could not disable the webhook.");
+    }
+    setDisablingWebhook(false);
+  };
+
+  const handleCopySecret = () => {
+    navigator.clipboard.writeText(developer.webhookSecret);
+    setCopiedSecret(true);
+    setTimeout(() => setCopiedSecret(false), 1500);
   };
 
   const handleCopy = (text) => {
@@ -301,6 +390,104 @@ const DeveloperPortal = () => {
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            <div className="flex items-center justify-between mb-4 mt-8">
+              <h2 className="font-syne font-semibold text-ink text-base">Webhooks</h2>
+            </div>
+            <form onSubmit={handleSaveWebhook} className="card-flat p-5 mb-4">
+              <p className="text-ink/35 font-dm text-xs mb-3">
+                Get notified the moment a purchase resolves, instead of polling <code>GET /transactions/:reference</code>.
+              </p>
+              <div className="flex flex-col xs:flex-row gap-2">
+                <input
+                  type="url"
+                  value={webhookUrl}
+                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  placeholder="https://yourapp.com/webhooks/fanfi"
+                  className="input-field-light text-sm flex-1"
+                />
+                <button type="submit" disabled={savingWebhook || !webhookUrl.trim()} className="btn-outline-iris !w-auto px-5 disabled:opacity-60">
+                  {savingWebhook ? "Saving..." : "Save"}
+                </button>
+              </div>
+
+              {developer.webhookUrl && (
+                <div className="flex flex-col gap-2 pt-4 mt-4 border-t border-line">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-ink/60 font-dm text-xs">Signing secret</p>
+                    <div className="flex items-center gap-3">
+                      <button type="button" onClick={() => setShowSecret((s) => !s)} className="text-iris font-dm text-xs hover:underline">
+                        {showSecret ? "Hide" : "Show"}
+                      </button>
+                      <button type="button" onClick={handleCopySecret} className="text-iris">
+                        {copiedSecret ? <FiCheck size={13} /> : <FiCopy size={13} />}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="bg-surface border border-line rounded-lg px-3 py-2 font-mono text-xs text-ink/70 break-all">
+                    {showSecret ? developer.webhookSecret : "•".repeat(43)}
+                  </p>
+                  <p className="text-ink/30 font-dm text-[11px]">
+                    Every delivery is signed — verify the <code>X-FanFi-Signature</code> header as an HMAC-SHA256 of the raw request body using this secret before trusting it.
+                  </p>
+                  <div className="flex gap-4 mt-1">
+                    <button type="button" onClick={handleRegenerateSecret} disabled={regeneratingSecret} className="text-ink/50 hover:text-ink font-dm text-xs disabled:opacity-60">
+                      {regeneratingSecret ? "Regenerating..." : "Regenerate secret"}
+                    </button>
+                    <button type="button" onClick={handleDisableWebhook} disabled={disablingWebhook} className="text-red-400 hover:text-red-300 font-dm text-xs disabled:opacity-60">
+                      {disablingWebhook ? "Disabling..." : "Disable webhook"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </form>
+
+            {developer.webhookUrl && (
+              <div className="mb-6">
+                <p className="text-ink/60 font-dm text-xs font-medium mb-2 flex items-center gap-1.5">
+                  <FiSend size={12} /> Recent Deliveries
+                </p>
+                {deliveriesLoading ? (
+                  <div className="card-flat p-6 text-center text-ink/35 font-dm text-xs">Loading...</div>
+                ) : deliveries.length === 0 ? (
+                  <div className="card-flat p-6 text-center text-ink/35 font-dm text-xs">
+                    No deliveries yet — they'll show up here once a purchase resolves.
+                  </div>
+                ) : (
+                  <div className="card-flat overflow-hidden">
+                    {deliveries.map((d, i) => (
+                      <div key={d.id} className={`flex items-center justify-between px-4 py-3 ${i < deliveries.length - 1 ? "border-b border-line" : ""}`}>
+                        <div className="min-w-0">
+                          <p className="text-ink font-dm text-xs font-medium truncate">{d.reference}</p>
+                          <p className="text-ink/35 font-dm text-[11px]">
+                            {formatDate(d.createdAt)} · {d.attempts} attempt{d.attempts === 1 ? "" : "s"}
+                            {d.lastStatusCode ? ` · HTTP ${d.lastStatusCode}` : ""}
+                          </p>
+                        </div>
+                        <span
+                          className={`text-[10px] font-dm px-2 py-0.5 rounded-full border shrink-0 capitalize ${
+                            d.status === "delivered"
+                              ? "bg-iris/15 text-iris border-iris/25"
+                              : d.status === "pending"
+                              ? "bg-yellow-500/10 text-yellow-500 border-yellow-500/25"
+                              : "bg-red-500/10 text-red-400 border-red-500/25"
+                          }`}
+                        >
+                          {d.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <CursorPager
+                  canPrev={deliveriesHistory.length > 0}
+                  canNext={!!deliveriesNextCursor}
+                  onPrev={deliveriesGoPrev}
+                  onNext={deliveriesGoNext}
+                  loading={deliveriesLoading}
+                />
               </div>
             )}
           </>
