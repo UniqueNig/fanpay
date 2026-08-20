@@ -84,20 +84,23 @@ export async function reconcileOneVtuTransaction(txn) {
     const result = await setsubFindTransaction(txn.reference);
     const status = result?.status;
     if (!status || PENDING_STATUSES.includes(status)) return null; // still pending, or not found yet
-    // Best-effort: routes/vtu.js's initial purchase call reads a token/pin/
-    // serial off this same field shape from Setsub's PURCHASE response —
-    // this assumes (not yet confirmed against a real successful lookup
-    // response, since none has been observed — see DeveloperDocs.jsx's
-    // "Coming Later") the transaction-LIST lookup uses the same field
-    // names. Checking PascalCase too — Setsub's verify-electricity response
-    // turned out to be Customer_Name/Address, not lowercase (confirmed
-    // 2026-08-20), so its other endpoints plausibly follow the same
-    // convention. Harmless if wrong either way: applyFinalStatus's filter
-    // drops undefined values, so this is never worse than not trying at all.
+    // CONFIRMED with Setsub support (2026-08-20): the token/units aren't at
+    // the top level of a /user/transactions row at all — they're nested
+    // under provider_summary.service, attached a few seconds after the
+    // purchase call itself (which always comes back empty for async
+    // services). Electricity's shape is confirmed directly:
+    //   provider_summary: { service: { meter_no, token, units } }
+    // Exam (WAEC/JAMB) presumably follows the same provider_summary.service
+    // nesting — NOT independently confirmed with Setsub, kept as a
+    // reasonable inference alongside the old top-level/PascalCase checks as
+    // fallbacks. Harmless if any of these are wrong: applyFinalStatus's
+    // filter drops undefined values, never worse than not trying.
+    const service = result?.provider_summary?.service;
     await applyFinalStatus(txn, status, {
-      electricityToken: result?.Token || result?.token,
-      pin: result?.Pin || result?.pin,
-      serialNumber: result?.Serial || result?.serial,
+      electricityToken: service?.token || result?.Token || result?.token,
+      electricityUnits: service?.units,
+      pin: service?.pin || result?.Pin || result?.pin,
+      serialNumber: service?.serial || result?.Serial || result?.serial,
     });
     return status;
   }

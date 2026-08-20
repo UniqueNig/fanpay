@@ -34,6 +34,7 @@ router.get("/transactions/:reference", requireApiKey, perKeyLimiter, logApiReque
       pin: txn.meta?.pin || null,
       serialNumber: txn.meta?.serialNumber || null,
       electricityToken: txn.meta?.electricityToken || null,
+      electricityUnits: txn.meta?.electricityUnits || null,
     });
   } catch (err) {
     next(err);

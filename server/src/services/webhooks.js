@@ -39,6 +39,7 @@ export async function queueWebhookDeliveryForTransaction(txn) {
       status: txn.meta?.deliveryStatus,
       amount: txn.amount,
       electricityToken: txn.meta?.electricityToken ?? undefined,
+      electricityUnits: txn.meta?.electricityUnits ?? undefined,
       pin: txn.meta?.pin ?? undefined,
       timestamp: new Date().toISOString(),
     },

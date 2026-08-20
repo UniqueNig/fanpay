@@ -58,7 +58,8 @@ const LABELS = {
   bank: "Bank", accountName: "Account Name", narration: "Narration",
   network: "Network", phone: "Phone Number", variationCode: "Plan",
   deliveryStatus: "Delivery Status", provider: "Provider", billType: "Bill Type",
-  billersCode: "Meter/Card Number", electricityToken: "Electricity Token", address: "Address",
+  billersCode: "Meter/Card Number", electricityToken: "Electricity Token", electricityUnits: "Units",
+  address: "Address",
   channel: "Channel", paidAt: "Paid At", recipientAccountNumber: "To Account",
   senderAccountNumber: "From Account", reason: "Reason",
 };

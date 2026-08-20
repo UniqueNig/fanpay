@@ -324,9 +324,12 @@ Content-Type: application/json
   "requestId": "1785...",
   "reference": "BILL-1785...",
   "amountCharged": 2000,
-  "electricityToken": null    // populated once the purchase resolves — see Checking a Transaction.
-                               // Real prepaid tokens are NOT guaranteed to be recoverable if this
-                               // comes back null — see Coming Later.
+  "electricityToken": null    // always null here — electricity is confirmed asynchronously
+                               // (a few seconds later, not instantly), so the token isn't attached
+                               // to the transaction yet at the moment this response comes back.
+                               // Poll GET /transactions/:reference (or use a webhook) once
+                               // status is "success" to retrieve electricityToken and
+                               // electricityUnits — never guess or retry the purchase to get one.
 }`}</CodeBlock>
         </SubSection>
       </Section>
@@ -403,7 +406,8 @@ Content-Type: application/json
   "status": "processing",
   "requestId": "1785...",
   "reference": "EXAM-1785...",
-  "pin": null,            // populated once resolved — see Checking a Transaction and Coming Later
+  "pin": null,            // always null here, same reason as electricityToken above — resolves a
+                          // few seconds later. Poll GET /transactions/:reference or use a webhook.
   "serialNumber": null,   // WAEC only; always null for JAMB
   "amountCharged": 920
 }`}</CodeBlock>
@@ -428,9 +432,10 @@ X-Api-Key: fk_sandbox_...
   "status": "successful",       // or "processing", "failed"
   "amount": 500,
   "createdAt": "2026-08-19T12:00:00.000Z",
-  "pin": null,                  // WAEC/JAMB only
+  "pin": null,                  // WAEC/JAMB only — populated once status is "success"
   "serialNumber": null,         // WAEC only
-  "electricityToken": null      // electricity only
+  "electricityToken": null,     // electricity only — populated once status is "success"
+  "electricityUnits": null      // electricity only, e.g. "46.9Kwh" — populated alongside the token
 }`}</CodeBlock>
         <p className="text-ink/60 font-dm text-sm">
           Only returns transactions your own API key created — a reference from another developer's account, or one of your
@@ -480,13 +485,13 @@ if (expected !== req.headers["x-fanfi-signature"]) {
 
       <Section id="coming-later" title="Coming Later">
         <p className="text-ink/40 font-dm text-sm">
-          Recoverable electricity tokens and WAEC/JAMB pins for a purchase that came back with a null one. Investigated this
-          directly (2026-08-20): the upstream lookup our reconciliation system uses to resolve a <Code>"processing"</Code> purchase
-          appears to be a rolling, limited-window list rather than a permanent record; even purchases confirmed successful just
-          days earlier no longer showed up in it when checked. That means there's currently no reliable way to recover a
-          token/pin after the fact, even on FanFi's own backend — if it's not in the immediate purchase response or the webhook
-          payload above, treat it as unrecoverable for now. Revisiting this depends on what our upstream provider confirms is
-          possible on their end.
+          Confirmed WAEC/JAMB pin recovery. Electricity token recovery (above) is resolved and confirmed directly with our
+          upstream provider — an electricity purchase's token/units are attached to the transaction a few seconds after
+          it resolves, retrievable via <a href="#transactions" className="text-iris hover:underline">GET /transactions/:reference</a> or
+          a <a href="#webhooks" className="text-iris hover:underline">webhook</a> once status is <Code>"success"</Code>. The
+          same retrieval path is wired up for WAEC/JAMB pins too, on the reasonable assumption it works the same way — but
+          that specific case hasn't been independently confirmed the way electricity was. If a WAEC/JAMB purchase resolves
+          successfully and <Code>pin</Code> still comes back null, that's the one open case worth reporting.
         </p>
       </Section>
     </div>
