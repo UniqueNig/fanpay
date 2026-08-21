@@ -595,8 +595,10 @@ const AdminPricingCatalog = () => {
               buying/selling margin pattern as everything else. The Plan ID here is Setsub's real
               variation_code ("waecdirect", "utme-mock", "utme-no-mock") — don't rename it, that would break
               purchases. NECO isn't offered by Setsub at all (confirmed against their live services list,
-              2026-08-11) — only WAEC and JAMB exist here. JAMB itself may show as empty below if it isn't yet
-              activated on Setsub's live account, even though it's available in sandbox.
+              2026-08-11) — only WAEC and JAMB exist here. JAMB itself won't show below — Setsub has confirmed
+              directly (2026-08-21) that it isn't currently available on the live account, even though it's
+              visible in sandbox. Nothing to fix on FanFi's side; this will start working the moment Setsub
+              enables it, with no code change needed.
             </p>
             <PlanTable rows={examRows} loading={examLoading} onSave={savePlanRow("exam", setExamRows)} onToggle={toggleRow(setExamRows)} />
           </>

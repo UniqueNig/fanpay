@@ -377,6 +377,12 @@ Content-Type: application/json
           JAMB pins here are generic e-PINs — no candidate Profile ID needed, unlike some other providers you may have used
           before.
         </p>
+        <p className="text-ink/60 font-dm text-sm">
+          <strong>JAMB is temporarily unavailable on live keys</strong> — our upstream provider has confirmed it isn't
+          currently enabled on the live account, though it works in sandbox. <Code>GET /exam-plans</Code> on a live key
+          returns WAEC only until that changes; no code on your side needs to change once it's enabled, the plan will
+          simply start appearing.
+        </p>
         <SubSection title="GET /exam-plans">
           <CodeBlock>{`GET ${BASE_URL}/exam-plans
 X-Api-Key: fk_sandbox_...
