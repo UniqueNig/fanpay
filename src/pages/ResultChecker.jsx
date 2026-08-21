@@ -5,7 +5,7 @@ import PinConfirmModal from "../components/PinConfirmModal";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../api";
 import { formatNaira } from "../utils/helpers";
-import { FiCheckCircle, FiClock, FiAlertCircle, FiCopy, FiCheck, FiBookOpen } from "react-icons/fi";
+import { FiCheckCircle, FiClock, FiAlertCircle, FiCopy, FiCheck, FiBookOpen, FiLoader } from "react-icons/fi";
 
 const ResultChecker = () => {
   const { user, userData, fetchUserData } = useAuth();
@@ -20,6 +20,8 @@ const ResultChecker = () => {
   const [success, setSuccess] = useState(false);
   const [successData, setSuccessData] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [checkingPin, setCheckingPin] = useState(false);
+  const [pinPollAttempted, setPinPollAttempted] = useState(false);
   const balance = userData?.balance ?? 0;
 
   useEffect(() => {
@@ -49,6 +51,38 @@ const ResultChecker = () => {
     setShowPinModal(true);
   };
 
+  // WAEC/JAMB pins resolve async — Setsub confirmed the pin/serial attach a
+  // few seconds after the purchase call returns, never in it (same
+  // provider_summary.service pattern confirmed for electricity — see
+  // jobs/reconcileVtu.js). Poll briefly right on the success screen instead
+  // of making every customer dig into Transaction History for something
+  // that usually shows up this fast.
+  const pollForPin = async (reference) => {
+    setPinPollAttempted(true);
+    setCheckingPin(true);
+    const MAX_ATTEMPTS = 8;
+    const DELAY_MS = 3000;
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      await new Promise((r) => setTimeout(r, DELAY_MS));
+      try {
+        const res = await api.post(`/vtu/requery/${reference}`, {});
+        if (res.pin) {
+          setSuccessData((prev) => (prev ? { ...prev, status: res.status, pin: res.pin, serialNumber: res.serialNumber } : prev));
+          setCheckingPin(false);
+          return;
+        }
+        if (res.status && !["processing", "pending", "initiated"].includes(res.status)) {
+          setSuccessData((prev) => (prev ? { ...prev, status: res.status } : prev));
+          setCheckingPin(false);
+          return;
+        }
+      } catch {
+        // Transient — keep polling until the attempt budget runs out.
+      }
+    }
+    setCheckingPin(false);
+  };
+
   const handlePinConfirm = async (pin) => {
     setLoading(true);
     setPinError("");
@@ -62,6 +96,10 @@ const ResultChecker = () => {
       setSuccessData(result);
       setShowPinModal(false);
       setSuccess(true);
+
+      if (!result.pin && result.reference) {
+        pollForPin(result.reference);
+      }
     } catch (err) {
       setPinError(
         err.message?.includes("Insufficient")
@@ -83,6 +121,8 @@ const ResultChecker = () => {
     setSuccessData(null);
     setSelected(null);
     setError("");
+    setCheckingPin(false);
+    setPinPollAttempted(false);
   };
 
   const isPending = successData?.status === "pending";
@@ -134,6 +174,17 @@ const ResultChecker = () => {
                   <p className="text-ink/35 font-dm text-xs mt-1">Serial: {successData.serialNumber}</p>
                 )}
               </div>
+            )}
+            {!successData?.pin && checkingPin && (
+              <div className="w-full bg-surface border border-line rounded-xl px-4 py-3 flex items-center gap-2.5">
+                <FiLoader size={14} className="text-iris animate-spin shrink-0" />
+                <p className="text-ink/50 font-dm text-xs">Fetching your PIN — usually just a few seconds...</p>
+              </div>
+            )}
+            {!successData?.pin && !checkingPin && pinPollAttempted && (
+              <p className="text-ink/40 font-dm text-xs">
+                Still confirming with the provider — your PIN will appear in Transaction History once ready.
+              </p>
             )}
             {!successData?.pin && !isPending && successData?.apiResponse && (
               <div className="w-full bg-surface border border-line rounded-xl px-4 py-3">
