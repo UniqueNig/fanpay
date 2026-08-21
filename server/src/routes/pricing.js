@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requireAuth } from "../middleware/auth.js";
 import { getSettings } from "../services/settings.js";
 import { getAirtimeRate, listDataCatalog, MASKAWASUB_NETWORK } from "../services/maskawasubPricing.js";
+import { getElectricityRate } from "../services/setsubPricing.js";
 
 // Lets the frontend preview the real fee/markup-inclusive total before a
 // user confirms a transfer/purchase — the backend routes are what actually
@@ -20,13 +21,21 @@ router.get("/", requireAuth, async (req, res, next) => {
       airtimeRates[network] = rate.sellingPrice;
     }
 
+    // electricitySellingPercent lets Bills.jsx preview the real total before
+    // a customer confirms — same reason airtimeRates is here (2026-08-21:
+    // billFeeFlat used to cover this, removed once electricity moved to the
+    // same percent-of-face-value model as airtime; the preview needs to
+    // move with it or it'll silently show ₦0 fee/wrong total the moment an
+    // admin sets a real margin).
+    const electricityRate = await getElectricityRate();
+
     // Nested under `pricing`, not a sibling key — both Recharge.jsx and
     // Pricing.jsx read it as `pricing.airtimeRates`. It used to be a sibling
     // here, which meant that path was always undefined and every airtime
     // rate silently fell back to the "unconfigured network" 100% default —
     // real purchases were still charged correctly (vtu.js calls
     // getAirtimeRate directly, server-side), this only broke the preview.
-    res.json({ pricing: { ...settings.pricing, airtimeRates } });
+    res.json({ pricing: { ...settings.pricing, airtimeRates, electricitySellingPercent: electricityRate.sellingPrice } });
   } catch (err) {
     next(err);
   }

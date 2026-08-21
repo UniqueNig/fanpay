@@ -29,20 +29,17 @@ const appSettingsSchema = new mongoose.Schema(
       bills: { type: Boolean, default: true },
       exam: { type: Boolean, default: true },
     },
-    // Airtime/data pricing lives in the ProductPrice catalog now (see
-    // models/ProductPrice.js, services/productPricing.js) — per-network
-    // rates and per-plan prices, not a blanket percentage. Transfer/bill
-    // fees stay here since they're still a flat/percent add-on.
+    // Airtime/data/cable/electricity/exam pricing all live in the
+    // ProductPrice catalog now (see models/ProductPrice.js,
+    // services/maskawasubPricing.js, services/setsubPricing.js) — buying
+    // vs. selling price, not a flat fee. Transfer stays here since it's
+    // still a genuine flat/percent add-on with no provider wholesale rate
+    // behind it. (billFeeFlat/apiBillFeeFlat used to live here for
+    // electricity, before it moved to the same buying/selling model as
+    // everything else — 2026-08-21.)
     pricing: {
       transferFeeFlat: { type: Number, default: 0 },
       transferFeePercent: { type: Number, default: 0 },
-      billFeeFlat: { type: Number, default: 0 },
-      // Electricity has no per-plan buying/selling spread to give an
-      // approved live-API developer a wholesale rate on (face value is a
-      // pure pass-through) — this flat fee is the only real margin, so it's
-      // the API-tier equivalent of billFeeFlat for that one service.
-      // Defaults equal to billFeeFlat (no discount) until an admin lowers it.
-      apiBillFeeFlat: { type: Number, default: 0 },
       // Deducted from what Aspfiy actually settles before crediting a
       // virtual-account deposit (routes/webhooks.js) — covers Aspfiy's own
       // real cut (~0.75%, confirmed live) plus a margin. Admin-editable

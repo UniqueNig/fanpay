@@ -177,14 +177,6 @@ const AdminSettings = () => {
                 <input type="number" step="0.1" className="input-field-light" defaultValue={pricing.transferFeePercent} onBlur={(e) => save({ pricing: { ...pricing, transferFeePercent: Number(e.target.value) } })} />
               </div>
               <div>
-                <label className="text-ink/60 font-dm text-xs mb-1.5 block">Bill Payment Fee (flat ₦)</label>
-                <input type="number" className="input-field-light" defaultValue={pricing.billFeeFlat} onBlur={(e) => save({ pricing: { ...pricing, billFeeFlat: Number(e.target.value) } })} />
-              </div>
-              <div>
-                <label className="text-ink/60 font-dm text-xs mb-1.5 block">Bill Payment Fee for API Developers (flat ₦)</label>
-                <input type="number" className="input-field-light" defaultValue={pricing.apiBillFeeFlat} onBlur={(e) => save({ pricing: { ...pricing, apiBillFeeFlat: Number(e.target.value) } })} />
-              </div>
-              <div>
                 <label className="text-ink/60 font-dm text-xs mb-1.5 block">Paystack Deposit Fee (%)</label>
                 <input type="number" step="0.1" className="input-field-light" defaultValue={pricing.paystackDepositFeePercent} onBlur={(e) => save({ pricing: { ...pricing, paystackDepositFeePercent: Number(e.target.value) } })} />
               </div>
@@ -194,8 +186,8 @@ const AdminSettings = () => {
               </div>
             </div>
             <p className="text-ink/30 font-dm text-xs">
-              Transfer Fee and Bill Payment Fee are charged ON TOP of the amount (customer pays more) —
-              coupon codes can discount these, capped so they never cost more than FanFi's own margin.
+              Transfer Fee is charged ON TOP of the amount (customer pays more) — coupon codes can discount
+              it, capped so it never costs more than FanFi's own margin.
             </p>
             <p className="text-ink/30 font-dm text-xs">
               Paystack Deposit Fee is also charged ON TOP (customer pays amount + fee, wallet gets exactly
@@ -204,9 +196,10 @@ const AdminSettings = () => {
               from what actually arrives before crediting the wallet.
             </p>
             <p className="text-ink/30 font-dm text-xs">
-              Airtime, data, and cable pricing moved to <strong className="text-ink/50">Admin → Pricing
-              Catalog</strong> — buying price vs. selling price per network/plan, since Maskawasub sells those
-              below face value rather than charging a flat percentage.
+              Airtime, data, cable, electricity, and exam pin pricing all live in{" "}
+              <strong className="text-ink/50">Admin → Pricing Catalog</strong> instead — buying price vs.
+              selling price per network/plan (or, for electricity, a shared percent-of-face-value rate),
+              since the provider sells these below face value rather than charging a flat fee.
             </p>
           </div>
         ) : tab === 3 ? (

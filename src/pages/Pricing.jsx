@@ -149,18 +149,18 @@ const AirtimeTab = () => {
 };
 
 const ElectricityTab = () => {
-  const [fee, setFee] = useState(null);
+  const [percent, setPercent] = useState(null);
   const discos = BILL_TYPES.find((b) => b.id === "electricity")?.providers || [];
 
   useEffect(() => {
-    api.get("/pricing").then((res) => setFee(res.pricing?.billFeeFlat ?? 0)).catch(() => setFee(0));
+    api.get("/pricing").then((res) => setPercent(res.pricing?.electricitySellingPercent ?? 100)).catch(() => setPercent(100));
   }, []);
 
   return (
     <div className="card-flat p-5">
       <p className="text-ink font-dm text-sm mb-1">
-        Pay any amount to any supported disco — a flat fee of{" "}
-        <span className="font-syne font-bold">{fee != null ? formatNaira(fee) : "…"}</span> is added on top.
+        Pay any amount to any supported disco —{" "}
+        <span className="font-syne font-bold">{percent != null ? `pay ${formatNaira(percent)} per ₦100` : "…"}</span> requested.
       </p>
       <p className="text-ink/40 font-dm text-xs mb-4">Supported discos:</p>
       <div className="flex flex-wrap gap-2">

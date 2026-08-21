@@ -201,8 +201,13 @@ const Bills = () => {
 
   const displayAmount = isCable ? parseFloat(selectedPlan?.variation_amount || 0) : parseFloat(form.amount || 0);
   const verifiedAccountName = isCable ? cableVerify?.customerName : isElectricity ? elecVerify?.customerName : null;
-  const fee = pricing?.billFeeFlat || 0;
-  const totalAmount = displayAmount + fee;
+  // Cable's displayAmount is already the final selling price (from the
+  // catalog) — nothing to add on top. Electricity is percent-of-face-value
+  // now (see routes/pricing.js's electricitySellingPercent), not a flat fee.
+  const totalAmount = isElectricity && pricing?.electricitySellingPercent != null
+    ? displayAmount * (pricing.electricitySellingPercent / 100)
+    : displayAmount;
+  const fee = totalAmount - displayAmount;
 
   // Electricity tokens resolve a few seconds after the purchase call
   // returns (never immediately — Setsub confirms async), so the success
