@@ -121,7 +121,20 @@ const TransactionDetailModal = ({ transaction, onClose, allowRepeat = false }) =
     });
 
   const captureReceipt = async () => {
-    const html2canvas = (await import("html2canvas")).default;
+    // html2canvas is code-split, loaded on demand over the network the
+    // first time a receipt is generated in a session — a single flaky
+    // request here (the exact failure mode this whole session kept
+    // hitting with Setsub/MongoDB) surfaces as "Could not generate
+    // receipt," indistinguishable from an actual rendering bug, and the
+    // user has no way to tell the difference. One silent retry before
+    // giving up covers that case without making a real rendering failure
+    // take any longer to report.
+    let html2canvas;
+    try {
+      html2canvas = (await import("html2canvas")).default;
+    } catch {
+      html2canvas = (await import("html2canvas")).default;
+    }
     const canvas = await html2canvas(receiptRef.current, { backgroundColor: "#F6F3FB", scale: 2 });
     return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   };
