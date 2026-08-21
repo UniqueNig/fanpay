@@ -8,13 +8,13 @@ import {
   setsubVerifyCable, setsubBuyCable, setsubBuyExamPin,
   resolveSetsubProviderId, SETSUB_NETWORKS,
 } from "../services/setsub.js";
-import { resolveSetsubPlanPrice, listSetsubCatalog } from "../services/setsubPricing.js";
+import { resolveSetsubPlanPrice, listSetsubCatalog, getElectricityRate } from "../services/setsubPricing.js";
 import { debitWallet, creditWallet } from "../services/wallet.js";
 import { verifyTransactionPin } from "../services/pin.js";
 import { getSettings, assertNotMaintenance, assertServiceEnabled } from "../services/settings.js";
 import { previewCoupon, recordRedemption } from "../services/coupons.js";
 import { getAirtimeRate, resolveDataPlanPrice, listDataCatalog } from "../services/maskawasubPricing.js";
-import { resolveEffectivePrice, isApprovedApiDeveloper } from "../services/developerPricing.js";
+import { resolveEffectivePrice } from "../services/developerPricing.js";
 import { safeCheckAndUnlock } from "../services/growthEngine.js";
 import { reportPurchaseFailure } from "../services/purchaseAlerts.js";
 import { reconcileOneVtuTransaction } from "../jobs/reconcileVtu.js";
@@ -430,7 +430,7 @@ router.post(
       assertNotMaintenance(settings);
       assertServiceEnabled(settings, "bills");
 
-      let chargeAmount, faceValue, couponResult = null, discount = 0, fee = 0, buyingPrice = null, sellingPrice = null;
+      let chargeAmount, faceValue, couponResult = null, discount = 0, buyingPrice = null, sellingPrice = null;
       let purchaseCall;
 
       // Generated up front (not after pricing) — Setsub's purchase endpoints
@@ -445,18 +445,23 @@ router.post(
         const serviceID = await resolveSetsubProviderId("electricity", provider);
         if (!serviceID) throw new ApiError(400, `Unknown electricity provider: ${provider}`);
 
-        // Electricity keeps the flat additive fee — arbitrary user-typed
-        // amount, no fixed catalog "plan" to price like cable.
         if (!(amount >= ELECTRICITY_MIN_AMOUNT)) throw new ApiError(400, `Minimum electricity amount is ₦${ELECTRICITY_MIN_AMOUNT.toLocaleString()}.`);
         faceValue = amount;
-        // Electricity has no buying/selling spread to give an API developer
-        // a wholesale rate on (face value passes straight through) — this
-        // flat fee is the only real margin, so it's what gets discounted
-        // instead. See AppSettings.js's apiBillFeeFlat.
-        fee = (await isApprovedApiDeveloper(req.uid)) ? settings.pricing.apiBillFeeFlat : settings.pricing.billFeeFlat;
-        couponResult = await previewCoupon(couponCode, req.uid, fee);
+
+        // Percent-of-face-value model, same as airtime (see
+        // setsubPricing.js's getElectricityRate) — replaced the old flat-fee
+        // model, which silently assumed Setsub charges FanFi exactly face
+        // value for electricity. It doesn't: a real ₦1,000 purchase only
+        // debited Setsub's wallet ₦990 (confirmed 2026-08-21), a real 1%
+        // wholesale discount this app was never capturing or tracking.
+        const rate = await getElectricityRate();
+        buyingPrice = faceValue * (rate.buyingPrice / 100);
+        const sellPercent = await resolveEffectivePrice(req.uid, rate);
+        const grossCharge = faceValue * (sellPercent / 100);
+        couponResult = await previewCoupon(couponCode, req.uid, grossCharge - buyingPrice);
         discount = couponResult?.discount || 0;
-        chargeAmount = faceValue + fee - discount;
+        chargeAmount = grossCharge - discount;
+        sellingPrice = chargeAmount;
 
         const type = meterType === "postpaid" ? "postpaid" : "prepaid";
         purchaseCall = () =>
@@ -498,7 +503,14 @@ router.post(
         ? {
             provider, billType, meterNumber, meterType: meterType || "prepaid", accountName: accountName || null,
             address: address || null,
-            amount: faceValue, fee, couponCode: couponResult ? couponResult.coupon.code : null, couponDiscount: discount,
+            // "fee" keeps its original customer-facing meaning (the extra
+            // paid over the requested face value) even though it's no
+            // longer a flat, separately-configured number — it's just
+            // chargeAmount minus faceValue now. buyingPrice/sellingPrice
+            // are the real figures AdminFinance.jsx's margin calculation
+            // reads (same fields cable already populates).
+            amount: faceValue, fee: chargeAmount - faceValue, buyingPrice, sellingPrice,
+            couponCode: couponResult ? couponResult.coupon.code : null, couponDiscount: discount,
           }
         : { provider, billType, smartCardNumber, variationCode, accountName: accountName || null, buyingPrice, sellingPrice };
 

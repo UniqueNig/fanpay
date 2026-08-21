@@ -311,6 +311,9 @@ const AdminPricingCatalog = () => {
   const [examRows, setExamRows] = useState([]);
   const [examLoading, setExamLoading] = useState(false);
 
+  const [electricityRate, setElectricityRate] = useState(null);
+  const [electricityLoading, setElectricityLoading] = useState(false);
+
   const flashSaved = () => { setSaved(true); setTimeout(() => setSaved(false), 1500); };
 
   const loadAirtime = async () => {
@@ -357,11 +360,21 @@ const AdminPricingCatalog = () => {
     setExamLoading(false);
   };
 
+  const loadElectricity = async () => {
+    setElectricityLoading(true);
+    try {
+      const data = await api.get("/admin/product-prices/electricity");
+      setElectricityRate(data.row || null);
+    } catch (err) { setError(err.message); }
+    setElectricityLoading(false);
+  };
+
   useEffect(() => { loadAirtime(); }, []);
   useEffect(() => { loadExtraNetworks("data", setExtraDataNetworks); }, []);
   useEffect(() => { loadExtraNetworks("cable", setExtraCableProviders); }, []);
   useEffect(() => { if (tab === 1) loadData(dataNetwork); }, [tab, dataNetwork]);
   useEffect(() => { if (tab === 2) loadCable(cableProvider); }, [tab, cableProvider]);
+  useEffect(() => { if (tab === 3) loadElectricity(); }, [tab]);
   useEffect(() => { if (tab === 4) loadExam(); }, [tab]);
 
   const saveAirtimeRow = async (row, field, value) => {
@@ -374,6 +387,20 @@ const AdminPricingCatalog = () => {
         category: "airtime", serviceID: row.serviceID, key: row.serviceID,
         label: row.network.toUpperCase(), buyingPrice: next.buyingPrice, sellingPrice: next.sellingPrice,
         apiPrice: next.apiPrice ?? next.buyingPrice,
+      });
+      flashSaved();
+    } catch (err) { setError(err.message); }
+  };
+
+  const saveElectricityRate = async (field, value) => {
+    const num = Number(value);
+    if (Number.isNaN(num)) return;
+    const next = { ...electricityRate, [field]: num };
+    setElectricityRate(next);
+    try {
+      await api.post("/admin/product-prices", {
+        category: "electricity", serviceID: "electricity", key: "electricity", label: "Electricity",
+        buyingPrice: next.buyingPrice, sellingPrice: next.sellingPrice, apiPrice: next.apiPrice ?? next.buyingPrice,
       });
       flashSaved();
     } catch (err) { setError(err.message); }
@@ -524,10 +551,40 @@ const AdminPricingCatalog = () => {
         {tab === 3 && (
           <>
             <ProviderManager category="electricity" onChanged={() => {}} />
-            <p className="text-ink/30 font-dm text-xs">
-              Electricity has no per-plan catalog — customers type any amount, charged a flat fee (set in Settings).
-              Registering a disco here only makes it available as a provider; it doesn't need per-plan pricing.
-            </p>
+            <div className="card-flat overflow-hidden">
+              <p className="text-ink/30 font-dm text-xs p-4 border-b border-line">
+                Percent of face value, same model as Airtime — Setsub gives a real wholesale discount on electricity
+                (confirmed via their own discounts API), shared across every disco rather than priced per-provider,
+                since a customer types any amount rather than picking from a fixed plan list.
+              </p>
+              {electricityLoading || !electricityRate ? (
+                <div className="p-8 text-center text-ink/35 font-dm text-sm">Loading...</div>
+              ) : (
+                <div className="flex items-center gap-4 p-4">
+                  <p className="text-ink font-dm text-sm font-medium w-24 shrink-0">Electricity</p>
+                  <div className="flex-1 grid grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-ink/40 font-dm text-[11px] mb-1 block">Buying %</label>
+                      <input type="number" step="0.1" defaultValue={electricityRate.buyingPrice} className="input-field-light !py-2 text-sm"
+                        onBlur={(e) => saveElectricityRate("buyingPrice", e.target.value)} title="What Setsub actually charges FanFi — only change this if their real discount rate changes." />
+                    </div>
+                    <div>
+                      <label className="text-ink/40 font-dm text-[11px] mb-1 block">Selling %</label>
+                      <input type="number" step="0.1" defaultValue={electricityRate.sellingPrice} className="input-field-light !py-2 text-sm"
+                        onBlur={(e) => saveElectricityRate("sellingPrice", e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="text-ink/40 font-dm text-[11px] mb-1 block">API %</label>
+                      <input type="number" step="0.1" defaultValue={electricityRate.apiPrice ?? electricityRate.buyingPrice} className="input-field-light !py-2 text-sm"
+                        onBlur={(e) => saveElectricityRate("apiPrice", e.target.value)} title="What approved live-API developers pay instead of the selling price." />
+                    </div>
+                  </div>
+                  <p className={`font-dm text-xs w-24 text-right shrink-0 ${electricityRate.sellingPrice - electricityRate.buyingPrice >= 0 ? "text-iris" : "text-red-400"}`}>
+                    {(electricityRate.sellingPrice - electricityRate.buyingPrice).toFixed(1)}% margin
+                  </p>
+                </div>
+              )}
+            </div>
           </>
         )}
 

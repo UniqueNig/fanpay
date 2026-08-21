@@ -6,7 +6,7 @@ import { ProductPrice } from "../models/ProductPrice.js";
 import { resolveProviderId, listExtraProviders, MASKAWASUB_NETWORK } from "../services/maskawasub.js";
 import { listDataCatalog, getAirtimeRate } from "../services/maskawasubPricing.js";
 import { resolveSetsubProviderId } from "../services/setsub.js";
-import { listSetsubCatalog } from "../services/setsubPricing.js";
+import { listSetsubCatalog, getElectricityRate } from "../services/setsubPricing.js";
 
 const router = Router();
 
@@ -52,6 +52,18 @@ router.get("/cable/:provider", requireAdmin, async (req, res, next) => {
   }
 });
 
+// Electricity has one shared rate across every disco (a customer types any
+// face value, no per-plan catalog) — a single row, not one per provider
+// like airtime's per-network rows.
+router.get("/electricity", requireAdmin, async (req, res, next) => {
+  try {
+    const rate = await getElectricityRate();
+    res.json({ row: { buyingPrice: rate.buyingPrice, sellingPrice: rate.sellingPrice, apiPrice: rate.apiPrice } });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/exam", requireAdmin, async (req, res, next) => {
   try {
     const [waecRows, jambRows] = await Promise.all([listSetsubCatalog("exam", "waec"), listSetsubCatalog("exam", "jamb")]);
@@ -66,7 +78,7 @@ router.post(
   requireAdmin,
   [
     body("id").optional().isMongoId(),
-    body("category").isIn(["airtime", "data", "cable", "exam"]),
+    body("category").isIn(["airtime", "data", "cable", "exam", "electricity"]),
     body("serviceID").isString().trim().notEmpty(),
     body("key").isString().trim().notEmpty(),
     body("label").optional().isString().trim(),

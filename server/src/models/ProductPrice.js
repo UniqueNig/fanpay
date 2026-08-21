@@ -1,13 +1,16 @@
 import mongoose from "mongoose";
 
-// One row per sellable item. For "airtime", buyingPrice/sellingPrice are a
-// percent of face value (0-100) — VTpass sells airtime below face value, and
-// there's no fixed "plan" to key on, so key === serviceID (the network).
-// For "data"/"cable", buyingPrice/sellingPrice are a fixed ₦ amount, and key
-// is VTpass's variation_code for that specific bundle/bouquet.
+// One row per sellable item. For "airtime" and "electricity",
+// buyingPrice/sellingPrice are a percent of face value (0-100) — Setsub
+// sells both below face value, and there's no fixed "plan" to key on, so
+// key === serviceID (the network for airtime; the single literal
+// "electricity" for electricity, since the discount is service-wide, not
+// per-disco — see setsubPricing.js's getElectricityRate). For "data"/"cable",
+// buyingPrice/sellingPrice are a fixed ₦ amount, and key is Setsub's
+// variation_code for that specific bundle/bouquet.
 const productPriceSchema = new mongoose.Schema(
   {
-    category: { type: String, enum: ["airtime", "data", "cable", "exam"], required: true },
+    category: { type: String, enum: ["airtime", "data", "cable", "exam", "electricity"], required: true },
     serviceID: { type: String, required: true },
     key: { type: String, required: true },
     label: { type: String, default: "" },

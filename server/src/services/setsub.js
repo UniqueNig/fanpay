@@ -154,6 +154,21 @@ export async function setsubAirtimeDiscounts() {
   }
 }
 
+// Confirmed real (2026-08-21): electricity gets a 1% reseller discount off
+// face value — same shape as setsubAirtimeDiscounts, used the same way by
+// setsubPricing.js's getElectricityRate to seed a genuine "% of face value"
+// buying rate instead of the flat-fee-on-top-of-face-value model electricity
+// used before this existed (which silently assumed zero wholesale discount).
+export async function setsubUtilityDiscounts() {
+  try {
+    const res = await request("get", "/services/utility/discounts");
+    return res.data?.data || [];
+  } catch (err) {
+    console.error("Setsub utility discounts error:", err.response?.data || err.message);
+    return [];
+  }
+}
+
 export async function setsubBuyAirtime({ network, phone_number, amount, requestId }) {
   try {
     const res = await request("post", "/services/airtime", {

@@ -3,7 +3,7 @@ import { body, validationResult } from "express-validator";
 import { requireApiKey, perKeyLimiter, logApiRequest } from "../../middleware/requireApiKey.js";
 import { ApiError } from "../../middleware/errorHandler.js";
 import { resolveSetsubProviderId, setsubVerifyMeter, setsubVerifyCable, setsubPayElectricity, setsubBuyCable } from "../../services/setsub.js";
-import { resolveSetsubPlanPrice, listSetsubCatalog } from "../../services/setsubPricing.js";
+import { resolveSetsubPlanPrice, listSetsubCatalog, getElectricityRate } from "../../services/setsubPricing.js";
 import { getSettings, assertNotMaintenance, assertServiceEnabled } from "../../services/settings.js";
 import { requireApiKeyAndBalance, debitThenPurchaseApi, rejectSimulateOnLive } from "../../services/apiPurchase.js";
 import { sandboxVerifyMeter, sandboxVerifyCable, sandboxPayElectricity, sandboxBuyCable } from "../../services/sandboxProvider.js";
@@ -130,13 +130,14 @@ router.post(
         if (!serviceID) throw new ApiError(400, `Unknown electricity provider: ${provider}`);
         if (!(amount >= ELECTRICITY_MIN_AMOUNT)) throw new ApiError(400, `Minimum electricity amount is ₦${ELECTRICITY_MIN_AMOUNT.toLocaleString()}.`);
         faceValue = amount;
-        // Same "no buying/selling spread, the flat fee IS the margin" shape
-        // as the consumer app — apiBillFeeFlat is the tier this route
-        // always charges, since every /api/v1 caller is definitionally an
-        // API developer already (no need to separately check
-        // isApprovedApiDeveloper the way routes/vtu.js's OWN dashboard-
-        // purchase path does for a user who happens to also hold a key).
-        chargeAmount = faceValue + (settings.pricing.apiBillFeeFlat || 0);
+        // Percent-of-face-value model now, same as the consumer app (see
+        // routes/vtu.js and setsubPricing.js's getElectricityRate) — always
+        // the apiPrice tier here, since every /api/v1 caller is
+        // definitionally an API developer already.
+        const rate = await getElectricityRate();
+        buyingPrice = faceValue * (rate.buyingPrice / 100);
+        chargeAmount = faceValue * ((rate.apiPrice ?? rate.buyingPrice) / 100);
+        sellingPrice = chargeAmount;
 
         const type = meterType === "postpaid" ? "postpaid" : "prepaid";
         purchaseCall = () =>
@@ -164,7 +165,7 @@ router.post(
 
       const category = billType === "electricity" ? "⚡" : "📺";
       const meta = billType === "electricity"
-        ? { provider, billType, meterNumber, meterType: meterType || "prepaid", accountName: accountName || null, amount: faceValue, source: "developer_api", apiKeyId: req.apiKey._id }
+        ? { provider, billType, meterNumber, meterType: meterType || "prepaid", accountName: accountName || null, amount: faceValue, buyingPrice, sellingPrice, source: "developer_api", apiKeyId: req.apiKey._id }
         : { provider, billType, smartCardNumber, variationCode, accountName: accountName || null, buyingPrice, sellingPrice, source: "developer_api", apiKeyId: req.apiKey._id };
 
       const result = await debitThenPurchaseApi({

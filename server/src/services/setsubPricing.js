@@ -1,6 +1,6 @@
 import { ProductPrice } from "../models/ProductPrice.js";
 import { ApiError } from "../middleware/errorHandler.js";
-import { setsubCablePrices, setsubWaecPackages, setsubJambPackages } from "./setsub.js";
+import { setsubCablePrices, setsubWaecPackages, setsubJambPackages, setsubUtilityDiscounts } from "./setsub.js";
 
 // Cable/exam (WAEC/JAMB) equivalent of services/productPricing.js, which was
 // built entirely around VTpass's live-variations model — same job
@@ -119,4 +119,27 @@ export async function listSetsubCatalog(category, serviceID) {
     });
   }
   return rows;
+}
+
+// Electricity has no fixed "plan" the way cable/exam do — a customer types
+// any face value, so there's nothing to catalog per-provider. Same "% of
+// face value" model as getAirtimeRate (maskawasubPricing.js), one shared
+// rate across every disco, seeded from Setsub's own confirmed 1% reseller
+// discount (2026-08-21) instead of the flat-fee-on-face-value model this
+// service used before — that model silently assumed Setsub charged FanFi
+// exactly face value, which turned out to be wrong (a real ₦1,000
+// electricity purchase only debited Setsub's wallet ₦990). Seeds at cost
+// (zero margin) the first time, same as airtime — an admin sets the real
+// margin afterward from the Pricing Catalog page.
+export async function getElectricityRate() {
+  const existing = await ProductPrice.findOne({ category: "electricity", serviceID: "electricity", key: "electricity" });
+  if (existing) return backfillApiPrice(existing);
+
+  const discounts = await setsubUtilityDiscounts();
+  const match = discounts.find((d) => d.utility === "electricity");
+  const percent = match ? 100 - parseFloat(match.discount) : 100;
+  return ProductPrice.create({
+    category: "electricity", serviceID: "electricity", key: "electricity", label: "Electricity",
+    buyingPrice: percent, sellingPrice: percent, apiPrice: percent,
+  });
 }
