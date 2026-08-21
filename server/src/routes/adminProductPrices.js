@@ -83,9 +83,9 @@ router.post(
 
       // Editing an existing row (including changing its `key` — the actual
       // provider plan id used at purchase time: Maskawasub's for data, see
-      // maskawasubPricing.js's resolveDataPlanPrice; VTpass's for cable/exam,
-      // see productPricing.js's resolvePlanPrice) — `key` can't be part of
-      // the lookup filter here the way the upsert path below uses it, or
+      // maskawasubPricing.js's resolveDataPlanPrice; Setsub's for cable/exam,
+      // see setsubPricing.js's resolveSetsubPlanPrice) — `key` can't be part
+      // of the lookup filter here the way the upsert path below uses it, or
       // "changing the id" would just create a second row instead of
       // renaming the existing one.
       if (id) {

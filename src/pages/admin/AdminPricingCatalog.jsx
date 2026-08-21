@@ -20,8 +20,8 @@ const PlanTable = ({ rows, loading, onSave, onToggle }) => {
             <p className="text-ink/30 font-dm text-[11px]">
               {row.liveMaskawasubPrice != null
                 ? `Maskawasub price right now: ₦${row.liveMaskawasubPrice.toLocaleString()}`
-                : row.liveVtpassPrice != null
-                ? `VTpass price right now: ₦${row.liveVtpassPrice.toLocaleString()}`
+                : row.liveSetsubPrice != null
+                ? `Setsub price right now: ₦${row.liveSetsubPrice.toLocaleString()}`
                 : "Manually added — not in the live provider catalog"}
             </p>
           </div>
@@ -156,11 +156,11 @@ const AddPlanForm = ({ category, serviceID, onAdded }) => {
       <p className="text-ink/40 font-dm text-[11px] mb-1">
         {category === "data"
           ? <>For a plan Maskawasub's catalog doesn't list yet under <span className="uppercase">{serviceID}</span> — you'll need the plan's Maskawasub dataplan_id.</>
-          : <>For a plan VTpass's catalog doesn't list yet under <span className="uppercase">{serviceID}</span> — you'll need the plan's VTpass variation_code.</>}
+          : <>For a plan Setsub's catalog doesn't list yet under <span className="uppercase">{serviceID}</span> — you'll need the plan's Setsub variation_code.</>}
       </p>
       {error && <p className="text-red-400 font-dm text-xs">{error}</p>}
       <div className="grid grid-cols-2 gap-2">
-        <input value={planId} onChange={(e) => setPlanId(e.target.value)} placeholder={category === "data" ? "Maskawasub plan id" : "VTpass variation_code"} className="input-field-light !py-2 text-sm" />
+        <input value={planId} onChange={(e) => setPlanId(e.target.value)} placeholder={category === "data" ? "Maskawasub plan id" : "Setsub variation_code"} className="input-field-light !py-2 text-sm" />
         <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Display name" className="input-field-light !py-2 text-sm" />
         <input type="number" value={buying} onChange={(e) => setBuying(e.target.value)} placeholder="Buying (₦)" className="input-field-light !py-2 text-sm" />
         <input type="number" value={selling} onChange={(e) => setSelling(e.target.value)} placeholder="Selling (₦)" className="input-field-light !py-2 text-sm" />
@@ -175,9 +175,9 @@ const AddPlanForm = ({ category, serviceID, onAdded }) => {
 };
 
 // Registers a network/cable provider/electricity disco beyond the hardcoded
-// tables in services/maskawasub.js — for when Maskawasub adds one that isn't
-// already mapped. No live "available services" list to pick from (unlike
-// the VTpass-era version of this feature) — Maskawasub has no discovery
+// tables in services/maskawasub.js and services/setsub.js — for when the
+// provider adds one that isn't already mapped. No live "available services"
+// list to pick from — neither Maskawasub nor Setsub has a discovery
 // endpoint for this, so it's admin-typed.
 const ProviderManager = ({ category, onChanged }) => {
   const [rows, setRows] = useState([]);
@@ -209,7 +209,7 @@ const ProviderManager = ({ category, onChanged }) => {
     try {
       await api.post("/admin/network-services", {
         // "network" (airtime/data) is Maskawasub — numeric id. "cable"/
-        // "electricity" are VTpass — a string slug like "ibadan-electric",
+        // "electricity" are Setsub — a string slug like "ibadan-electric",
         // so it's sent as-is, not Number()-cast.
         category, networkKey: networkKey.trim(),
         serviceID: category === "network" ? Number(serviceID) : serviceID.trim(),
@@ -239,7 +239,7 @@ const ProviderManager = ({ category, onChanged }) => {
       <p className="text-ink/30 font-dm text-xs mb-3">
         {category === "network"
           ? "For when Maskawasub adds a network that isn't mapped yet — you'll need its numeric id from Maskawasub's own docs/dashboard."
-          : "For when VTpass adds a provider that isn't mapped yet — you'll need its serviceID slug from VTpass's own docs/dashboard (e.g. \"showmax\")."}
+          : "For when Setsub adds a provider that isn't mapped yet — you'll need its serviceID slug from Setsub's own docs/dashboard (e.g. \"showmax\")."}
       </p>
       {error && (
         <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/25 rounded-xl px-3 py-2 mb-3">
@@ -271,7 +271,7 @@ const ProviderManager = ({ category, onChanged }) => {
               type={category === "network" ? "number" : "text"}
               value={serviceID}
               onChange={(e) => setServiceID(e.target.value)}
-              placeholder={category === "network" ? "Maskawasub numeric id" : "VTpass serviceID, e.g. showmax"}
+              placeholder={category === "network" ? "Maskawasub numeric id" : "Setsub serviceID, e.g. showmax"}
               className="input-field-light !py-2 text-sm"
             />
             <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Display name" className="input-field-light !py-2 text-sm" />
@@ -420,7 +420,7 @@ const AdminPricingCatalog = () => {
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h1 className="font-syne font-bold text-ink text-2xl">Pricing Catalog</h1>
-            <p className="text-ink/40 font-dm text-sm mt-1">Buying price (what Maskawasub charges) vs. selling price (what customers pay)</p>
+            <p className="text-ink/40 font-dm text-sm mt-1">Buying price (what your provider charges) vs. selling price (what customers pay)</p>
           </div>
           {saved && <span className="flex items-center gap-1.5 text-iris font-dm text-xs shrink-0"><FiCheck size={13} /> Saved</span>}
         </div>
@@ -534,11 +534,12 @@ const AdminPricingCatalog = () => {
         {tab === 4 && (
           <>
             <p className="text-ink/30 font-dm text-xs mb-4">
-              WAEC result checker and JAMB UTME PINs, via VTpass. Priced from VTpass's own live rates — same
-              buying/selling margin pattern as everything else. The Plan ID here is VTpass's real
+              WAEC result checker and JAMB UTME PINs, via Setsub. Priced from Setsub's own live rates — same
+              buying/selling margin pattern as everything else. The Plan ID here is Setsub's real
               variation_code ("waecdirect", "utme-mock", "utme-no-mock") — don't rename it, that would break
-              purchases. NECO isn't offered by VTpass at all (confirmed against their live services list,
-              2026-08-02) — only WAEC and JAMB exist here.
+              purchases. NECO isn't offered by Setsub at all (confirmed against their live services list,
+              2026-08-11) — only WAEC and JAMB exist here. JAMB itself may show as empty below if it isn't yet
+              activated on Setsub's live account, even though it's available in sandbox.
             </p>
             <PlanTable rows={examRows} loading={examLoading} onSave={savePlanRow("exam", setExamRows)} onToggle={toggleRow(setExamRows)} />
           </>

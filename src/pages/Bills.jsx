@@ -102,14 +102,15 @@ const Bills = () => {
   const handleChange = (f) => (e) => setForm((p) => ({ ...p, [f]: e.target.value }));
 
   // Prefill from the account's saved phone once, without overriding anything
-  // the user has already typed — VTpass requires a phone for bill payments,
-  // but it may need to differ from the account's phone (e.g. a family
+  // the user has already typed — still collected and shown on the receipt
+  // even though Setsub's electricity/cable endpoints don't actually require
+  // it, and it may need to differ from the account's phone (e.g. a family
   // member's meter), so it stays editable rather than locked to the profile.
   useEffect(() => {
     if (userData?.phone && !form.phone) setForm((p) => ({ ...p, phone: userData.phone }));
   }, [userData]);
 
-  // Cable bouquets have fixed VTpass-defined prices/codes — a blank
+  // Cable bouquets have fixed Setsub-defined prices/codes — a blank
   // variationCode (the old behavior) is guaranteed to be rejected.
   useEffect(() => {
     if (!isCable || !form.provider) {
@@ -150,10 +151,11 @@ const Bills = () => {
   // fires one request per keystroke and whichever happens to resolve last
   // (not necessarily the one for the final, complete number) wins, which
   // could leave the UI stuck on "Verifying..." or showing a mismatched result.
-  // Payment is blocked until this resolves to a real name — VTpass's verify
-  // endpoint is reliable (unlike the previous Maskawasub-backed version,
+  // Payment is blocked until this resolves to a real name — Setsub's verify
+  // endpoint is reliable (unlike the earlier Maskawasub-backed version,
   // which had to fall back to a non-blocking warning because its verify
-  // endpoints were frequently broken).
+  // endpoints were frequently broken). See verifyWithRetry above for the
+  // one real quirk Setsub's verify still has.
   useEffect(() => {
     if (!isCable || !form.provider || form.meterNumber.length < 10) {
       setCableVerify(null);

@@ -61,10 +61,11 @@ router.get("/stats", requireAdmin, async (req, res, next) => {
       { $group: { _id: null, total: { $sum: "$amount" } } },
     ]);
 
-    // We only ever persist a Transaction after VTpass/Paystack confirms
-    // success — a failed purchase never charges the wallet and never creates
-    // a record (see services/wallet.js). So "failed" is genuinely always 0
-    // here, and every stored transaction counts as successful by construction.
+    // We only ever persist a Transaction after the provider (Maskawasub/
+    // Setsub/Paystack) confirms success — a failed purchase never charges
+    // the wallet and never creates a record (see services/wallet.js). So
+    // "failed" is genuinely always 0 here, and every stored transaction
+    // counts as successful by construction.
     const failedTransactionsToday = 0;
     const successfulTransactionsToday = transactionsToday;
 

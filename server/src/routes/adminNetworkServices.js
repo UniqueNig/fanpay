@@ -31,9 +31,9 @@ router.post(
     body("category").isIn(["network", "cable", "electricity"]),
     body("networkKey").isString().trim().notEmpty(),
     // "network" (airtime/data) is still Maskawasub, which uses a numeric id.
-    // "cable"/"electricity" are now VTpass, which uses a string slug
+    // "cable"/"electricity" are now Setsub, which uses a string slug
     // ("ibadan-electric") — validated per-category below instead of a single
-    // blanket isInt rule, which would reject every real VTpass serviceID.
+    // blanket isInt rule, which would reject every real Setsub serviceID.
     body("serviceID").isString().trim().notEmpty().withMessage("A provider id is required."),
     body("label").isString().trim().notEmpty().withMessage("A display name is required."),
     body("color").optional().isString().trim(),
