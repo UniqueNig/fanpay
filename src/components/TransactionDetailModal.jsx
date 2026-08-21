@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FiX, FiShare2, FiDownload, FiArrowUpRight, FiArrowDownLeft, FiFlag, FiRepeat } from "react-icons/fi";
+import { FiX, FiShare2, FiDownload, FiArrowUpRight, FiArrowDownLeft, FiFlag, FiRepeat, FiCopy, FiCheck } from "react-icons/fi";
 import { formatNaira, formatDate, formatTime } from "../utils/helpers";
 import { api } from "../api";
 import FanFiLogo from "./FanFiLogo";
@@ -81,6 +81,7 @@ const TransactionDetailModal = ({ transaction, onClose, allowRepeat = false }) =
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [reportError, setReportError] = useState("");
   const [reportSuccess, setReportSuccess] = useState(false);
+  const [copiedField, setCopiedField] = useState(null);
 
   if (!transaction) return null;
   const tx = transaction;
@@ -89,6 +90,16 @@ const TransactionDetailModal = ({ transaction, onClose, allowRepeat = false }) =
   const handleRepeat = () => {
     onClose();
     navigate(repeatTarget.path, { state: repeatTarget.state });
+  };
+
+  // The actual codes a customer would want to paste elsewhere (meter,
+  // exam portal) — not every field needs this, just the ones worth
+  // copying verbatim rather than reading and retyping.
+  const COPYABLE_KEYS = new Set(["electricityToken", "pin", "serialNumber"]);
+  const handleCopyField = (key, val) => {
+    navigator.clipboard.writeText(val);
+    setCopiedField(key);
+    setTimeout(() => setCopiedField((k) => (k === key ? null : k)), 1500);
   };
 
   // Storage order (whatever order fields were $set on the Transaction doc)
@@ -217,11 +228,22 @@ const TransactionDetailModal = ({ transaction, onClose, allowRepeat = false }) =
             {[
               { label: "Date", val: `${formatDate(tx.date)} · ${formatTime(tx.date)}` },
               { label: "Reference", val: tx.reference },
-              ...extraEntries.map(([key, val]) => ({ label: toLabel(key), val: String(val) })),
+              ...extraEntries.map(([key, val]) => ({ label: toLabel(key), val: String(val), fieldKey: key })),
             ].map((r, i) => (
               <div key={i} className={`flex items-center justify-between gap-4 px-4 py-3 ${i % 2 === 0 ? "bg-panel/60" : "bg-transparent"}`}>
                 <span className="text-ink/45 font-dm text-xs shrink-0">{r.label}</span>
-                <span className="text-ink font-dm text-xs font-medium text-right break-all">{r.val}</span>
+                <span className="text-ink font-dm text-xs font-medium text-right break-all flex items-center justify-end gap-1.5">
+                  {r.val}
+                  {COPYABLE_KEYS.has(r.fieldKey) && (
+                    <button
+                      onClick={() => handleCopyField(r.fieldKey, r.val)}
+                      className="text-ink/40 hover:text-iris shrink-0"
+                      title="Copy"
+                    >
+                      {copiedField === r.fieldKey ? <FiCheck size={12} /> : <FiCopy size={12} />}
+                    </button>
+                  )}
+                </span>
               </div>
             ))}
           </div>
