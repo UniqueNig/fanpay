@@ -91,9 +91,23 @@ const TransactionDetailModal = ({ transaction, onClose, allowRepeat = false }) =
     navigate(repeatTarget.path, { state: repeatTarget.state });
   };
 
-  const extraEntries = Object.entries(tx).filter(
-    ([key, val]) => !HIDDEN_KEYS.has(key) && val !== null && val !== undefined && val !== ""
-  );
+  // Storage order (whatever order fields were $set on the Transaction doc)
+  // isn't the same as what a customer actually cares about most — the
+  // token/pin is the whole reason they opened this receipt, not something
+  // that should be buried below Fee/Coupon Discount just because those
+  // happened to be written to the DB first. Pulled to the top, in this
+  // priority order; everything else keeps its original relative order.
+  const PRIORITY_KEYS = ["electricityToken", "electricityUnits", "pin", "serialNumber"];
+  const extraEntries = Object.entries(tx)
+    .filter(([key, val]) => !HIDDEN_KEYS.has(key) && val !== null && val !== undefined && val !== "")
+    .sort((a, b) => {
+      const ai = PRIORITY_KEYS.indexOf(a[0]);
+      const bi = PRIORITY_KEYS.indexOf(b[0]);
+      if (ai === -1 && bi === -1) return 0;
+      if (ai === -1) return 1;
+      if (bi === -1) return -1;
+      return ai - bi;
+    });
 
   const captureReceipt = async () => {
     const html2canvas = (await import("html2canvas")).default;
