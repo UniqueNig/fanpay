@@ -215,12 +215,14 @@ router.get("/exam-plans", requireAuth, async (req, res, next) => {
 
 // Mifi/router broadband plans — a genuinely separate Setsub catalog from
 // the /data-plans above (which is still Maskawasub, regular SIM data).
-// MTN and Airtel have real broadband plans on Setsub (confirmed live,
-// 2026-08-21) — GLO's reported "Campus Booster" plan still wasn't found
-// anywhere in Setsub's real GLO catalog when checked directly, so it isn't
-// included here. Kept as its own route/reference prefix rather than folded
-// into /data-plans since broadband is Mifi/router hardware, not phone
-// data — mixing the two would confuse the plan picker.
+// MTN and Airtel have real broadband plans on Setsub; GLO has no true
+// broadband but does return its "Campus Booster" data promo through this
+// same catalog (confirmed live, 2026-08-26) — routes/Recharge.jsx's Buy
+// Data page merges those in for GLO instead of surfacing them here, since
+// "Broadband" reads as router-only to someone shopping for a cheap phone
+// data bundle. Kept as its own route/reference prefix (not folded into
+// /data-plans) since it's still a different provider catalog/purchase
+// pipeline under the hood.
 router.get("/broadband-plans/:network", requireAuth, async (req, res, next) => {
   try {
     const networkKey = req.params.network.toLowerCase();
