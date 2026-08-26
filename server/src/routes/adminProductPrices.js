@@ -7,6 +7,7 @@ import { resolveProviderId, listExtraProviders, MASKAWASUB_NETWORK } from "../se
 import { listDataCatalog, getAirtimeRate } from "../services/maskawasubPricing.js";
 import { resolveSetsubProviderId } from "../services/setsub.js";
 import { listSetsubCatalog, getElectricityRate, listSetsubBroadbandCatalog } from "../services/setsubPricing.js";
+import { setsubDataPlans } from "../services/setsub.js";
 
 const router = Router();
 
@@ -73,6 +74,19 @@ router.get("/broadband/:network", requireAdmin, async (req, res, next) => {
     const networkKey = req.params.network.toLowerCase();
     const rows = await listSetsubBroadbandCatalog(networkKey);
     res.json({ rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// TEMPORARY diagnostic — checking whether production's live Setsub catalog
+// (as opposed to the sandbox this was built against) has GLO's "Campus
+// Booster" plans the user found on Setsub's own site. Remove after use.
+router.get("/_debug/raw-data/:network", requireAdmin, async (req, res, next) => {
+  try {
+    const all = await setsubDataPlans();
+    const plans = all[req.params.network.toLowerCase()] || [];
+    res.json({ count: plans.length, plans });
   } catch (err) {
     next(err);
   }
