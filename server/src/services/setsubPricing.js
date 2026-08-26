@@ -147,17 +147,33 @@ export async function getElectricityRate() {
 // Broadband (Mifi/router data plans) is its own ProductPrice category, not
 // folded into "data" — Setsub's /services/data is a genuinely separate
 // catalog from Maskawasub's, which is what routes/vtu.js's existing
-// /data-plans still uses for regular SIM data. Confirmed live (2026-08-21):
-// GLO's "Campus Booster" reported by the user wasn't found anywhere in
-// Setsub's real GLO catalog (41 plans checked directly) — only MTN
-// currently has real broadband plans there (7, dataType "BROADBAND
-// GIFTING"); Airtel has none. serviceID here is the network ("mtn"), key is
-// Setsub's own numeric plan id — same shape as everything else in this file.
+// /data-plans still uses for regular SIM data.
+//
+// Matched by NAME keyword, not `dataType` — that field turned out to be
+// unreliable across networks (confirmed live, 2026-08-21): MTN's real
+// broadband plans use dataType "BROADBAND GIFTING", but Airtel's real
+// MIFI/ROUTER/ODU plans are scattered across "AWOOF GIFTING" and "DIRECT
+// GIFTING" instead — the original dataType-only filter silently missed all
+// 6 of them. GLO's "Campus Booster" plans the user separately reported are
+// still not present anywhere in this endpoint's GLO response under any
+// dataType or name pattern (all 41 GLO plans checked directly) — genuinely
+// unconfirmed where those come from, unlike MTN/Airtel here.
+//
+// Uses developer_price over price when they differ — confirmed live that 2
+// of Airtel's 6 real plans have a lower developer_price (the actual
+// reseller/API-client cost), which `price` alone would have overpriced
+// FanFi's own cost basis on. MTN's 12 plans have price === developer_price
+// on all of them, so this is a no-op there, not a change to what already shipped.
 async function fetchBroadbandVariations(network) {
   const allPlans = await setsubDataPlans();
   return (allPlans[network] || [])
-    .filter((p) => p.dataType === "BROADBAND GIFTING")
-    .map((p) => ({ variation_code: String(p.id), name: p.name, variation_amount: p.price }));
+    // OR, not a replacement — MTN's dataType is reliable ("BROADBAND
+    // GIFTING" catches plans like "260GB FUP Monthly Unlimited" whose name
+    // alone wouldn't match any keyword below), but Airtel's isn't (its real
+    // plans are scattered across "AWOOF GIFTING"/"DIRECT GIFTING"), so both
+    // checks are needed together to catch everything on every network.
+    .filter((p) => p.dataType === "BROADBAND GIFTING" || /mifi|router|odu/i.test(p.name))
+    .map((p) => ({ variation_code: String(p.id), name: p.name, variation_amount: p.developer_price ?? p.price }));
 }
 
 export async function listSetsubBroadbandCatalog(network) {

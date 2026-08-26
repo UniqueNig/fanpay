@@ -9,9 +9,9 @@ import { Link, useNavigate } from "react-router-dom";
 
 // Mifi/router data plans — a genuinely separate Setsub catalog from
 // Recharge.jsx's Data tab, which is still Maskawasub (regular SIM data).
-// Only MTN has real plans right now (confirmed live, 2026-08-21); the
-// other 3 networks are still shown so a customer can see that plainly
-// rather than wondering why the network selector is missing options.
+// MTN and Airtel have real plans right now (confirmed live, 2026-08-21);
+// GLO and 9mobile don't yet — still shown so a customer can see that
+// plainly rather than wondering why the network selector is missing options.
 const Broadband = () => {
   const { user, userData, fetchUserData } = useAuth();
   const navigate = useNavigate();

@@ -66,8 +66,8 @@ router.get("/electricity", requireAdmin, async (req, res, next) => {
 
 // Mifi/router broadband plans — Setsub's own separate data catalog (see
 // services/setsubPricing.js's listSetsubBroadbandCatalog), not Maskawasub's
-// /data catalog above. Only MTN has real plans right now (confirmed live,
-// 2026-08-21).
+// /data catalog above. MTN and Airtel have real plans right now (confirmed
+// live, 2026-08-21).
 router.get("/broadband/:network", requireAdmin, async (req, res, next) => {
   try {
     const networkKey = req.params.network.toLowerCase();
