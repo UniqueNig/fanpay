@@ -6,7 +6,7 @@ import { api } from "../../api";
 import { formatNaira, formatDate, formatTime } from "../../utils/helpers";
 import {
   FiAlertCircle, FiWifi, FiSmartphone, FiZap, FiTv, FiRefreshCw,
-  FiClock, FiCheckCircle, FiXCircle, FiRotateCcw, FiLoader, FiBookOpen,
+  FiClock, FiCheckCircle, FiXCircle, FiRotateCcw, FiLoader, FiBookOpen, FiRadio,
 } from "react-icons/fi";
 
 const STATUS_TABS = [
@@ -24,6 +24,7 @@ const TYPE_TABS = [
   { value: "airtime", label: "Airtime", icon: FiSmartphone },
   { value: "bill", label: "Bills", icon: FiZap },
   { value: "exam", label: "Exam Pins", icon: FiBookOpen },
+  { value: "broadband", label: "Broadband", icon: FiRadio },
 ];
 
 const STATUS_META = {
@@ -34,7 +35,7 @@ const STATUS_META = {
   reversed: { color: "text-orange-400 bg-orange-500/10 border-orange-500/25", icon: FiRotateCcw, label: "Reversed" },
 };
 
-const TYPE_ICON = { data: FiWifi, airtime: FiSmartphone, bill: FiZap, exam: FiBookOpen };
+const TYPE_ICON = { data: FiWifi, airtime: FiSmartphone, bill: FiZap, exam: FiBookOpen, broadband: FiRadio };
 
 const StatusBadge = ({ status }) => {
   const meta = STATUS_META[status] || STATUS_META.initiated;
@@ -103,6 +104,7 @@ const AdminVtuTransactions = () => {
     if (r.type === "airtime") return `${(r.network || "").toUpperCase()} Airtime · ${r.phone}`;
     if (r.type === "bill") return `${r.provider || ""} ${r.billType || ""} · ${r.billersCode || ""}`;
     if (r.type === "exam") return `${r.examName || ""} Result Checker PIN`;
+    if (r.type === "broadband") return `${(r.network || "").toUpperCase()} Broadband · ${r.phone}`;
     return r.type;
   };
 

@@ -182,6 +182,40 @@ export async function setsubBuyAirtime({ network, phone_number, amount, requestI
   }
 }
 
+// A completely separate data catalog from Maskawasub's (routes/vtu.js's
+// existing /data-plans, used for regular SIM data bundles) — Setsub has its
+// own full data catalog per network, including MTN Mifi/router broadband
+// plans (dataType: "BROADBAND GIFTING") Maskawasub doesn't offer at all.
+// Only broadband is exposed anywhere in the app right now (2026-08-21) —
+// this function itself returns everything, filtering to broadband happens
+// in setsubPricing.js's listSetsubBroadbandCatalog, so the rest of Setsub's
+// data catalog is available to wire up later without another provider call.
+export async function setsubDataPlans() {
+  try {
+    const res = await request("get", "/services/data");
+    return res.data?.data || {};
+  } catch (err) {
+    console.error("Setsub data plans error:", err.response?.data || err.message);
+    throw new ApiError(502, "Could not load data plans. Try again.");
+  }
+}
+
+// Confirmed live (2026-08-21) required fields via a deliberately incomplete
+// sandbox call: plan_id, network, phone_number, request_id, transaction_pin
+// — same shape as setsubBuyAirtime plus plan_id, not guessed.
+export async function setsubBuyData({ network, phone_number, plan_id, requestId }) {
+  try {
+    const res = await request("post", "/services/data", {
+      data: { network, phone_number, plan_id, request_id: requestId, transaction_pin: env.setsubTransactionPin },
+    });
+    return assertSuccess(res.data, "Data");
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    console.error("Setsub data purchase error:", err.response?.data || err.message);
+    throw new ApiError(502, extractErrorMessage(err.response?.data) || "Could not complete delivery. No charge made.");
+  }
+}
+
 // Confirmed live (2026-08-11): a bad meter number returns HTTP 422 with
 // `status: false` — unlike VTpass, which returned HTTP 200 with the failure
 // buried in `content.error`. Genuinely throws here, so callers rely on the

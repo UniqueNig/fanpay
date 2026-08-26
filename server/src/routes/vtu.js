@@ -5,10 +5,13 @@ import { ApiError } from "../middleware/errorHandler.js";
 import { maskawasubBuyData, resolveProviderId } from "../services/maskawasub.js";
 import {
   setsubBuyAirtime, setsubVerifyMeter, setsubPayElectricity,
-  setsubVerifyCable, setsubBuyCable, setsubBuyExamPin,
+  setsubVerifyCable, setsubBuyCable, setsubBuyExamPin, setsubBuyData,
   resolveSetsubProviderId, SETSUB_NETWORKS,
 } from "../services/setsub.js";
-import { resolveSetsubPlanPrice, listSetsubCatalog, getElectricityRate } from "../services/setsubPricing.js";
+import {
+  resolveSetsubPlanPrice, listSetsubCatalog, getElectricityRate,
+  listSetsubBroadbandCatalog, resolveBroadbandPlanPrice,
+} from "../services/setsubPricing.js";
 import { debitWallet, creditWallet } from "../services/wallet.js";
 import { verifyTransactionPin } from "../services/pin.js";
 import { getSettings, assertNotMaintenance, assertServiceEnabled } from "../services/settings.js";
@@ -202,6 +205,30 @@ router.get("/exam-plans", requireAuth, async (req, res, next) => {
         varations: rows.filter((r) => r.active).map((r) => ({
           variation_code: r.variationCode, name: r.label, variation_amount: String(r.sellingPrice),
           serviceID: r.serviceID,
+        })),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Mifi/router broadband plans — a genuinely separate Setsub catalog from
+// the /data-plans above (which is still Maskawasub, regular SIM data).
+// Currently only MTN has real broadband plans on Setsub (confirmed live,
+// 2026-08-21) — GLO's reported "Campus Booster" plan wasn't found anywhere
+// in Setsub's real GLO catalog when checked directly, so it isn't included
+// here; Airtel has none either right now. Kept as its own route/reference
+// prefix rather than folded into /data-plans since broadband is Mifi/router
+// hardware, not phone data — mixing the two would confuse the plan picker.
+router.get("/broadband-plans/:network", requireAuth, async (req, res, next) => {
+  try {
+    const networkKey = req.params.network.toLowerCase();
+    const rows = await listSetsubBroadbandCatalog(networkKey);
+    res.json({
+      content: {
+        varations: rows.filter((r) => r.active).map((r) => ({
+          variation_code: r.variationCode, name: r.label, variation_amount: String(r.sellingPrice),
         })),
       },
     });
@@ -642,6 +669,66 @@ router.post(
       res.json({
         success: true, status: "processing", requestId, reference: ref,
         pin: pinCode, serialNumber, amountCharged: chargeAmount,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  "/broadband",
+  requireAuth,
+  [
+    body("network").isString().trim().notEmpty(),
+    body("phone").isString().trim().isLength({ min: 10, max: 11 }),
+    body("variationCode").isString().trim().notEmpty(),
+    PIN_RULE,
+  ],
+  async (req, res, next) => {
+    if (!checkValidation(req, res)) return;
+    try {
+      const { network, phone, variationCode, pin } = req.body;
+      const networkKey = network.toLowerCase();
+
+      const settings = await getSettings();
+      assertNotMaintenance(settings);
+      assertServiceEnabled(settings, "broadband");
+
+      // Same catalog-based, tamper-proof pricing as cable/exam — never
+      // trusts a client-supplied amount.
+      const priced = await resolveBroadbandPlanPrice(networkKey, variationCode);
+      const chargeAmount = await resolveEffectivePrice(req.uid, priced);
+
+      await requireBalanceAndPin(req.uid, chargeAmount, pin, settings);
+
+      const requestId = Date.now().toString();
+      const ref = "BBAND-" + requestId;
+
+      const purchaseRes = await debitThenPurchase(
+        req.uid,
+        chargeAmount,
+        ref,
+        priced.label,
+        "📡",
+        { network: networkKey, phone, variationCode, buyingPrice: priced.buyingPrice, sellingPrice: priced.sellingPrice },
+        () => setsubBuyData({ network: networkKey, phone_number: phone, plan_id: Number(variationCode), requestId: ref }),
+        "setsub"
+      );
+
+      // Setsub's own data purchase response shape hasn't been independently
+      // confirmed the way electricity's provider_summary.service.token was
+      // (2026-08-20) — sandbox testing this route is exactly how that gets
+      // confirmed, same as everything else Setsub this session. Always
+      // "processing" for now, same reasoning as every other Setsub purchase:
+      // jobs/reconcileVtu.js resolves it later via setsubFindTransaction.
+      await Transaction.updateOne(
+        { reference: ref },
+        { $set: { "meta.deliveryStatus": "processing" } }
+      );
+
+      res.json({
+        success: true, status: "processing", requestId, reference: ref, amountCharged: chargeAmount,
       });
     } catch (err) {
       next(err);

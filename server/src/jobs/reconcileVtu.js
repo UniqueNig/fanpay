@@ -76,7 +76,10 @@ function requeryKindFor(txn) {
 // within seconds to `status: "success"` (see SUCCESS_STATUSES above) with a
 // `desc` that matched, and the airtime actually landed. Trust `status`.
 export async function reconcileOneVtuTransaction(txn) {
-  if (txn.reference.startsWith("AIR-") || txn.reference.startsWith("BILL-") || txn.reference.startsWith("EXAM-")) {
+  if (
+    txn.reference.startsWith("AIR-") || txn.reference.startsWith("BILL-") ||
+    txn.reference.startsWith("EXAM-") || txn.reference.startsWith("BBAND-")
+  ) {
     // Setsub has no by-id/by-reference GET, only a full transaction list,
     // matched by request_id — which is just this transaction's own
     // reference (see routes/vtu.js, which sends it as `request_id` on
@@ -133,7 +136,7 @@ export function startVtuReconciliation() {
   cron.schedule("*/5 * * * *", async () => {
     const stale = new Date(Date.now() - 3 * 60_000); // give Maskawasub at least 3 min
     const candidates = await Transaction.find({
-      reference: { $regex: /^(AIR|DATA|BILL|EXAM)-/ },
+      reference: { $regex: /^(AIR|DATA|BILL|EXAM|BBAND)-/ },
       "meta.deliveryStatus": { $in: PENDING_STATUSES },
       createdAt: { $lte: stale },
     }).limit(50);

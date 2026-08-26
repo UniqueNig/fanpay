@@ -28,6 +28,7 @@ const appSettingsSchema = new mongoose.Schema(
       data: { type: Boolean, default: true },
       bills: { type: Boolean, default: true },
       exam: { type: Boolean, default: true },
+      broadband: { type: Boolean, default: true },
     },
     // Airtime/data/cable/electricity/exam pricing all live in the
     // ProductPrice catalog now (see models/ProductPrice.js,

@@ -10,7 +10,7 @@ import mongoose from "mongoose";
 // variation_code for that specific bundle/bouquet.
 const productPriceSchema = new mongoose.Schema(
   {
-    category: { type: String, enum: ["airtime", "data", "cable", "exam", "electricity"], required: true },
+    category: { type: String, enum: ["airtime", "data", "cable", "exam", "electricity", "broadband"], required: true },
     serviceID: { type: String, required: true },
     key: { type: String, required: true },
     label: { type: String, default: "" },

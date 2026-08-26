@@ -6,7 +6,7 @@ import { reconcileOneVtuTransaction } from "../jobs/reconcileVtu.js";
 
 const router = Router();
 
-const TYPE_PREFIX = { airtime: "AIR-", data: "DATA-", bill: "BILL-", exam: "EXAM-" };
+const TYPE_PREFIX = { airtime: "AIR-", data: "DATA-", bill: "BILL-", exam: "EXAM-", broadband: "BBAND-" };
 
 // meta.deliveryStatus is never a fixed enum — it's whatever raw string each
 // provider's own status field returns (services/setsub.js's "processing"/
@@ -27,6 +27,7 @@ function shapeVtuTx(tx, isReversed) {
   const type = tx.reference.startsWith("AIR-") ? "airtime"
     : tx.reference.startsWith("DATA-") ? "data"
     : tx.reference.startsWith("EXAM-") ? "exam"
+    : tx.reference.startsWith("BBAND-") ? "broadband"
     : "bill";
   const requestId = tx.reference.slice(tx.reference.indexOf("-") + 1);
   const raw = tx.meta?.deliveryStatus;
@@ -74,7 +75,7 @@ router.get("/", requireAdmin, async (req, res, next) => {
     // purchase itself still shows, now correctly labeled "Reversed" below.
     const REFUND_EXCLUDE = "(?!.*_refund$)";
     let referencePrefix;
-    if (type === "all") referencePrefix = "(AIR|DATA|BILL|EXAM)-";
+    if (type === "all") referencePrefix = "(AIR|DATA|BILL|EXAM|BBAND)-";
     else if (TYPE_PREFIX[type]) referencePrefix = TYPE_PREFIX[type];
     else throw new ApiError(400, `Unknown type: ${type}`);
 
@@ -145,7 +146,7 @@ router.post("/:requestId/requery", requireAdmin, async (req, res, next) => {
   try {
     const { requestId } = req.params;
     const txn = await Transaction.findOne({
-      reference: { $in: [`AIR-${requestId}`, `DATA-${requestId}`, `BILL-${requestId}`, `EXAM-${requestId}`] },
+      reference: { $in: [`AIR-${requestId}`, `DATA-${requestId}`, `BILL-${requestId}`, `EXAM-${requestId}`, `BBAND-${requestId}`] },
     });
     if (!txn) throw new ApiError(404, "No VTU transaction found with that request ID.");
 

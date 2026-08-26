@@ -14,6 +14,7 @@ import Deposit from "./pages/Deposit";
 import Transfer from "./pages/Transfer";
 import Bills from "./pages/Bills";
 import Recharge from "./pages/Recharge";
+import Broadband from "./pages/Broadband";
 import ResultChecker from "./pages/ResultChecker";
 import DeveloperPortal from "./pages/developer/DeveloperPortal";
 import DeveloperDocs from "./pages/developer/DeveloperDocs";
@@ -69,6 +70,7 @@ function App() {
           <Route path="/transfer" element={<ProtectedRoute><Transfer /></ProtectedRoute>} />
           <Route path="/bills" element={<ProtectedRoute><Bills /></ProtectedRoute>} />
           <Route path="/recharge" element={<ProtectedRoute><Recharge /></ProtectedRoute>} />
+          <Route path="/broadband" element={<ProtectedRoute><Broadband /></ProtectedRoute>} />
           <Route path="/result-checker" element={<ProtectedRoute><ResultChecker /></ProtectedRoute>} />
           <Route path="/developer" element={<ProtectedRoute><DeveloperPortal /></ProtectedRoute>} />
           <Route path="/developer/docs" element={<DeveloperDocs />} />

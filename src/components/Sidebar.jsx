@@ -1,7 +1,7 @@
 import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
-  FiGrid, FiFileText, FiSmartphone, FiPhoneCall, FiTag,
+  FiGrid, FiFileText, FiSmartphone, FiPhoneCall, FiTag, FiRadio,
   FiLogOut, FiX, FiPlusCircle, FiList, FiShield, FiSettings, FiUserCheck, FiBookOpen, FiCode, FiGift,
 } from "react-icons/fi";
 import { useAuth } from "../context/AuthContext";
@@ -18,6 +18,7 @@ const navItems = [
   { to: "/deposit", icon: <FiPlusCircle size={17} />, label: "Deposit", highlight: true },
   { to: "/recharge?type=airtime", icon: <FiPhoneCall size={17} />, label: "Buy Airtime" },
   { to: "/recharge?type=data", icon: <FiSmartphone size={17} />, label: "Buy Data" },
+  { to: "/broadband", icon: <FiRadio size={17} />, label: "Broadband" },
   { to: "/bills", icon: <FiFileText size={17} />, label: "Pay Bills" },
   { to: "/result-checker", icon: <FiBookOpen size={17} />, label: "Result Checker" },
   { to: "/rewards", icon: <FiGift size={17} />, label: "Rewards" },

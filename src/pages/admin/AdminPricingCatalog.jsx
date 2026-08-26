@@ -5,7 +5,8 @@ import { FiAlertCircle, FiCheck, FiEyeOff, FiEye, FiPlusCircle } from "react-ico
 
 const NETWORKS = ["mtn", "airtel", "glo", "9mobile"];
 const CABLE_PROVIDERS = ["DSTV", "GOtv", "StarTimes"];
-const TABS = ["Airtime", "Data", "Cable", "Electricity", "Exam Pins"];
+const TABS = ["Airtime", "Data", "Cable", "Electricity", "Exam Pins", "Broadband"];
+const BROADBAND_NETWORKS = ["mtn", "airtel", "glo", "9mobile"];
 
 const PlanTable = ({ rows, loading, onSave, onToggle }) => {
   if (loading) return <div className="card-flat p-8 text-center text-ink/35 font-dm text-sm">Loading...</div>;
@@ -314,6 +315,10 @@ const AdminPricingCatalog = () => {
   const [electricityRate, setElectricityRate] = useState(null);
   const [electricityLoading, setElectricityLoading] = useState(false);
 
+  const [broadbandNetwork, setBroadbandNetwork] = useState(BROADBAND_NETWORKS[0]);
+  const [broadbandRows, setBroadbandRows] = useState([]);
+  const [broadbandLoading, setBroadbandLoading] = useState(false);
+
   const flashSaved = () => { setSaved(true); setTimeout(() => setSaved(false), 1500); };
 
   const loadAirtime = async () => {
@@ -369,6 +374,15 @@ const AdminPricingCatalog = () => {
     setElectricityLoading(false);
   };
 
+  const loadBroadband = async (network) => {
+    setBroadbandLoading(true);
+    try {
+      const data = await api.get(`/admin/product-prices/broadband/${network}`);
+      setBroadbandRows(data.rows || []);
+    } catch (err) { setError(err.message); }
+    setBroadbandLoading(false);
+  };
+
   useEffect(() => { loadAirtime(); }, []);
   useEffect(() => { loadExtraNetworks("data", setExtraDataNetworks); }, []);
   useEffect(() => { loadExtraNetworks("cable", setExtraCableProviders); }, []);
@@ -376,6 +390,7 @@ const AdminPricingCatalog = () => {
   useEffect(() => { if (tab === 2) loadCable(cableProvider); }, [tab, cableProvider]);
   useEffect(() => { if (tab === 3) loadElectricity(); }, [tab]);
   useEffect(() => { if (tab === 4) loadExam(); }, [tab]);
+  useEffect(() => { if (tab === 5) loadBroadband(broadbandNetwork); }, [tab, broadbandNetwork]);
 
   const saveAirtimeRow = async (row, field, value) => {
     const num = Number(value);
@@ -601,6 +616,25 @@ const AdminPricingCatalog = () => {
               enables it, with no code change needed.
             </p>
             <PlanTable rows={examRows} loading={examLoading} onSave={savePlanRow("exam", setExamRows)} onToggle={toggleRow(setExamRows)} />
+          </>
+        )}
+
+        {tab === 5 && (
+          <>
+            <p className="text-ink/30 font-dm text-xs mb-4">
+              Mifi/router broadband plans — a genuinely separate Setsub catalog from Data above (which is still
+              Maskawasub, regular SIM data). Only MTN has real plans right now (confirmed live, 2026-08-21) —
+              Airtel, GLO, and 9mobile currently show nothing here, not a bug. The reported GLO "Campus Booster"
+              plan wasn't found anywhere in Setsub's real GLO catalog when checked directly.
+            </p>
+            <div className="flex gap-2 mb-4 flex-wrap">
+              {BROADBAND_NETWORKS.map((n) => (
+                <button key={n} onClick={() => setBroadbandNetwork(n)} className={`px-3 py-1.5 rounded-lg font-dm text-xs uppercase border transition-colors ${broadbandNetwork === n ? "bg-iris/15 text-iris border-iris/25" : "text-ink/50 border-line hover:text-ink"}`}>
+                  {n}
+                </button>
+              ))}
+            </div>
+            <PlanTable rows={broadbandRows} loading={broadbandLoading} onSave={savePlanRow("broadband", setBroadbandRows)} onToggle={toggleRow(setBroadbandRows)} />
           </>
         )}
       </div>

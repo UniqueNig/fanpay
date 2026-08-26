@@ -1,6 +1,6 @@
 import { ProductPrice } from "../models/ProductPrice.js";
 import { ApiError } from "../middleware/errorHandler.js";
-import { setsubCablePrices, setsubWaecPackages, setsubJambPackages, setsubUtilityDiscounts } from "./setsub.js";
+import { setsubCablePrices, setsubWaecPackages, setsubJambPackages, setsubUtilityDiscounts, setsubDataPlans } from "./setsub.js";
 
 // Cable/exam (WAEC/JAMB) equivalent of services/productPricing.js, which was
 // built entirely around VTpass's live-variations model — same job
@@ -142,4 +142,55 @@ export async function getElectricityRate() {
     category: "electricity", serviceID: "electricity", key: "electricity", label: "Electricity",
     buyingPrice: percent, sellingPrice: percent, apiPrice: percent,
   });
+}
+
+// Broadband (Mifi/router data plans) is its own ProductPrice category, not
+// folded into "data" — Setsub's /services/data is a genuinely separate
+// catalog from Maskawasub's, which is what routes/vtu.js's existing
+// /data-plans still uses for regular SIM data. Confirmed live (2026-08-21):
+// GLO's "Campus Booster" reported by the user wasn't found anywhere in
+// Setsub's real GLO catalog (41 plans checked directly) — only MTN
+// currently has real broadband plans there (7, dataType "BROADBAND
+// GIFTING"); Airtel has none. serviceID here is the network ("mtn"), key is
+// Setsub's own numeric plan id — same shape as everything else in this file.
+async function fetchBroadbandVariations(network) {
+  const allPlans = await setsubDataPlans();
+  return (allPlans[network] || [])
+    .filter((p) => p.dataType === "BROADBAND GIFTING")
+    .map((p) => ({ variation_code: String(p.id), name: p.name, variation_amount: p.price }));
+}
+
+export async function listSetsubBroadbandCatalog(network) {
+  const live = await fetchBroadbandVariations(network);
+  const rows = [];
+  for (const v of live) {
+    const liveAmount = parseFloat(v.variation_amount);
+    const stored = await getOrSyncPlanPrice("broadband", network, v.variation_code, v.name, liveAmount);
+    rows.push({
+      id: stored._id,
+      serviceID: network,
+      variationCode: v.variation_code,
+      label: stored.label,
+      liveSetsubPrice: liveAmount,
+      buyingPrice: stored.buyingPrice,
+      sellingPrice: stored.sellingPrice,
+      apiPrice: stored.apiPrice ?? stored.buyingPrice,
+      active: stored.active,
+    });
+  }
+  return rows;
+}
+
+export async function resolveBroadbandPlanPrice(network, variationCode) {
+  const existing = await ProductPrice.findOne({ category: "broadband", serviceID: network, key: variationCode });
+  if (existing) {
+    if (!existing.active) throw new ApiError(400, "This plan is currently unavailable.");
+    return backfillApiPrice(existing);
+  }
+
+  const live = await fetchBroadbandVariations(network);
+  const match = live.find((v) => v.variation_code === variationCode);
+  if (!match) throw new ApiError(400, "Unknown or unavailable plan. Please pick again.");
+
+  return getOrSyncPlanPrice("broadband", network, variationCode, match.name, parseFloat(match.variation_amount));
 }

@@ -6,7 +6,7 @@ import { ProductPrice } from "../models/ProductPrice.js";
 import { resolveProviderId, listExtraProviders, MASKAWASUB_NETWORK } from "../services/maskawasub.js";
 import { listDataCatalog, getAirtimeRate } from "../services/maskawasubPricing.js";
 import { resolveSetsubProviderId } from "../services/setsub.js";
-import { listSetsubCatalog, getElectricityRate } from "../services/setsubPricing.js";
+import { listSetsubCatalog, getElectricityRate, listSetsubBroadbandCatalog } from "../services/setsubPricing.js";
 
 const router = Router();
 
@@ -64,6 +64,20 @@ router.get("/electricity", requireAdmin, async (req, res, next) => {
   }
 });
 
+// Mifi/router broadband plans — Setsub's own separate data catalog (see
+// services/setsubPricing.js's listSetsubBroadbandCatalog), not Maskawasub's
+// /data catalog above. Only MTN has real plans right now (confirmed live,
+// 2026-08-21).
+router.get("/broadband/:network", requireAdmin, async (req, res, next) => {
+  try {
+    const networkKey = req.params.network.toLowerCase();
+    const rows = await listSetsubBroadbandCatalog(networkKey);
+    res.json({ rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get("/exam", requireAdmin, async (req, res, next) => {
   try {
     const [waecRows, jambRows] = await Promise.all([listSetsubCatalog("exam", "waec"), listSetsubCatalog("exam", "jamb")]);
@@ -78,7 +92,7 @@ router.post(
   requireAdmin,
   [
     body("id").optional().isMongoId(),
-    body("category").isIn(["airtime", "data", "cable", "exam", "electricity"]),
+    body("category").isIn(["airtime", "data", "cable", "exam", "electricity", "broadband"]),
     body("serviceID").isString().trim().notEmpty(),
     body("key").isString().trim().notEmpty(),
     body("label").optional().isString().trim(),
