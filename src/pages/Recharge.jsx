@@ -118,10 +118,28 @@ const Recharge = () => {
     setPlansLoading(true);
     setPlansError("");
     setSelectedPlan(null);
-    api
-      .get(`/vtu/data-plans/${network.id}`)
-      .then((res) => {
-        const plans = res?.content?.varations || [];
+
+    const requests = [api.get(`/vtu/data-plans/${network.id}`)];
+    // GLO's "Campus Booster" plans are a separate Setsub catalog (the same
+    // one Broadband.jsx's router/Mifi plans come from), merged in here
+    // instead — students shopping for a cheap data bundle look under Buy
+    // Data, not "Broadband," which reads as router-only. Tagged with its own
+    // plan_type so it surfaces as its own filter chip below, same as any
+    // other plan type (SME, GIFTING, etc); purchased through /vtu/broadband
+    // under the hood, not /vtu/data — see handlePinConfirm.
+    if (network.id === "glo") {
+      requests.push(
+        api.get(`/vtu/broadband-plans/glo`)
+          .then((res) => (res?.content?.varations || [])
+            .filter((p) => /^campus booster/i.test(p.name))
+            .map((p) => ({ ...p, plan_type: "CAMPUS BOOSTER", source: "campus-booster" })))
+          .catch(() => [])
+      );
+    }
+
+    Promise.all(requests)
+      .then(([dataRes, boosterPlans]) => {
+        const plans = [...(dataRes?.content?.varations || []), ...(boosterPlans || [])];
         setDataPlans(plans);
         setPlanType(plans[0]?.plan_type || null);
       })
@@ -174,7 +192,8 @@ const Recharge = () => {
     setLoading(true);
     setPinError("");
     try {
-      const path = type === "airtime" ? "/vtu/airtime" : "/vtu/data";
+      const path = type === "airtime" ? "/vtu/airtime"
+        : selectedPlan?.source === "campus-booster" ? "/vtu/broadband" : "/vtu/data";
 
       const payload = type === "airtime"
         ? { network: network.id, phone, amount: finalAmount, pin }

@@ -7,12 +7,14 @@ import { RECHARGE_NETWORKS, formatNaira } from "../utils/helpers";
 import { FiCheckCircle, FiAlertCircle, FiLoader, FiRadio } from "react-icons/fi";
 import { Link, useNavigate } from "react-router-dom";
 
-// Mifi/router data plans, plus GLO's Campus Booster data promo — a
-// genuinely separate Setsub catalog from Recharge.jsx's Data tab, which is
-// still Maskawasub (regular SIM data). MTN and Airtel have real broadband
-// plans; GLO has Campus Booster instead of broadband; 9mobile has neither
-// yet — still shown so a customer can see that plainly rather than
-// wondering why the network selector is missing options.
+// Mifi/router data plans — a genuinely separate Setsub catalog from
+// Recharge.jsx's Data tab, which is still Maskawasub (regular SIM data).
+// MTN and Airtel have real broadband plans (confirmed live, 2026-08-26);
+// GLO and 9mobile don't — still shown so a customer can see that plainly
+// rather than wondering why the network selector is missing options. GLO's
+// "Campus Booster" comes through this same underlying Setsub endpoint but
+// is deliberately filtered out here and shown on the Buy Data page instead
+// (Recharge.jsx) — it's a phone data bundle, not router/Mifi hardware.
 const Broadband = () => {
   const { user, userData, fetchUserData } = useAuth();
   const navigate = useNavigate();
@@ -40,7 +42,12 @@ const Broadband = () => {
     setSelectedPlan(null);
     api
       .get(`/vtu/broadband-plans/${network.id}`)
-      .then((res) => setPlans(res?.content?.varations || []))
+      // GLO's "Campus Booster" comes through this same endpoint (it shares
+      // Setsub's data catalog with true broadband plans) but is surfaced on
+      // the Buy Data page instead — see Recharge.jsx — since it's a phone
+      // data bundle, not router/Mifi hardware, and "Broadband" reads as
+      // router-only to someone shopping for a cheap data plan.
+      .then((res) => setPlans((res?.content?.varations || []).filter((p) => !/^campus booster/i.test(p.name))))
       .catch(() => setPlansError("Could not load broadband plans. Try again."))
       .finally(() => setPlansLoading(false));
   }, [network]);
@@ -91,7 +98,7 @@ const Broadband = () => {
       <div className="p-5 lg:p-8 max-w-lg">
         <div className="mb-7">
           <h1 className="font-syne font-bold text-ink text-2xl">Broadband</h1>
-          <p className="text-ink/40 font-dm text-sm mt-1">Mifi, router, and Campus Booster data plans — charged from your wallet</p>
+          <p className="text-ink/40 font-dm text-sm mt-1">Mifi and router data plans — charged from your wallet</p>
         </div>
 
         {success ? (
