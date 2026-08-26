@@ -7,7 +7,6 @@ import { resolveProviderId, listExtraProviders, MASKAWASUB_NETWORK } from "../se
 import { listDataCatalog, getAirtimeRate } from "../services/maskawasubPricing.js";
 import { resolveSetsubProviderId } from "../services/setsub.js";
 import { listSetsubCatalog, getElectricityRate, listSetsubBroadbandCatalog } from "../services/setsubPricing.js";
-import { setsubDataPlans } from "../services/setsub.js";
 
 const router = Router();
 
@@ -76,19 +75,6 @@ router.get("/broadband/:network", requireAdmin, async (req, res, next) => {
     res.json({ rows });
   } catch (err) {
     next(err);
-  }
-});
-
-// TEMPORARY diagnostic — Campus Booster stopped showing again; checking
-// whether it dropped out of Setsub's live GLO catalog or something else is
-// swallowing an error. Remove after use.
-router.get("/_debug/raw-data/:network", requireAdmin, async (req, res, next) => {
-  try {
-    const all = await setsubDataPlans();
-    const plans = all[req.params.network.toLowerCase()] || [];
-    res.json({ count: plans.length, plans });
-  } catch (err) {
-    res.status(500).json({ debugError: err.message, debugStack: err.stack });
   }
 });
 
