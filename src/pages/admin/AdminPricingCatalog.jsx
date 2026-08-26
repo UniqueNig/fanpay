@@ -622,11 +622,10 @@ const AdminPricingCatalog = () => {
         {tab === 5 && (
           <>
             <p className="text-ink/30 font-dm text-xs mb-4">
-              Mifi/router broadband plans — a genuinely separate Setsub catalog from Data above (which is still
-              Maskawasub, regular SIM data). MTN (12 plans) and Airtel (6: MIFI/ROUTER/ODU) have real plans right
-              now (confirmed live, 2026-08-21); GLO and 9mobile currently show nothing here, not a bug. The
-              reported GLO "Campus Booster" plan still wasn't found anywhere in Setsub's real GLO catalog when
-              checked directly — worth confirming exactly where that was seen before assuming it's this provider.
+              Mifi/router broadband plans, plus GLO's Campus Booster data promo — a genuinely separate Setsub
+              catalog from Data above (which is still Maskawasub, regular SIM data). MTN (8 plans) and Airtel (5)
+              have real broadband plans; GLO has 5 Campus Booster plans instead of broadband; 9mobile has neither
+              yet (confirmed live, 2026-08-26).
             </p>
             <div className="flex gap-2 mb-4 flex-wrap">
               {BROADBAND_NETWORKS.map((n) => (

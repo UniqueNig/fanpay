@@ -7,11 +7,12 @@ import { RECHARGE_NETWORKS, formatNaira } from "../utils/helpers";
 import { FiCheckCircle, FiAlertCircle, FiLoader, FiRadio } from "react-icons/fi";
 import { Link, useNavigate } from "react-router-dom";
 
-// Mifi/router data plans — a genuinely separate Setsub catalog from
-// Recharge.jsx's Data tab, which is still Maskawasub (regular SIM data).
-// MTN and Airtel have real plans right now (confirmed live, 2026-08-21);
-// GLO and 9mobile don't yet — still shown so a customer can see that
-// plainly rather than wondering why the network selector is missing options.
+// Mifi/router data plans, plus GLO's Campus Booster data promo — a
+// genuinely separate Setsub catalog from Recharge.jsx's Data tab, which is
+// still Maskawasub (regular SIM data). MTN and Airtel have real broadband
+// plans; GLO has Campus Booster instead of broadband; 9mobile has neither
+// yet — still shown so a customer can see that plainly rather than
+// wondering why the network selector is missing options.
 const Broadband = () => {
   const { user, userData, fetchUserData } = useAuth();
   const navigate = useNavigate();
@@ -90,7 +91,7 @@ const Broadband = () => {
       <div className="p-5 lg:p-8 max-w-lg">
         <div className="mb-7">
           <h1 className="font-syne font-bold text-ink text-2xl">Broadband</h1>
-          <p className="text-ink/40 font-dm text-sm mt-1">Mifi and router data plans — charged from your wallet</p>
+          <p className="text-ink/40 font-dm text-sm mt-1">Mifi, router, and Campus Booster data plans — charged from your wallet</p>
         </div>
 
         {success ? (

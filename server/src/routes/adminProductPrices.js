@@ -7,7 +7,6 @@ import { resolveProviderId, listExtraProviders, MASKAWASUB_NETWORK } from "../se
 import { listDataCatalog, getAirtimeRate } from "../services/maskawasubPricing.js";
 import { resolveSetsubProviderId } from "../services/setsub.js";
 import { listSetsubCatalog, getElectricityRate, listSetsubBroadbandCatalog } from "../services/setsubPricing.js";
-import { setsubDataPlans } from "../services/setsub.js";
 
 const router = Router();
 
@@ -65,28 +64,15 @@ router.get("/electricity", requireAdmin, async (req, res, next) => {
   }
 });
 
-// Mifi/router broadband plans — Setsub's own separate data catalog (see
-// services/setsubPricing.js's listSetsubBroadbandCatalog), not Maskawasub's
-// /data catalog above. MTN and Airtel have real plans right now (confirmed
-// live, 2026-08-21).
+// Mifi/router broadband plans, plus GLO's Campus Booster data promo — see
+// services/setsubPricing.js's fetchBroadbandVariations for how these are
+// matched (Setsub's own `category` field, confirmed live, 2026-08-26). Not
+// Maskawasub's /data catalog above — a genuinely separate Setsub catalog.
 router.get("/broadband/:network", requireAdmin, async (req, res, next) => {
   try {
     const networkKey = req.params.network.toLowerCase();
     const rows = await listSetsubBroadbandCatalog(networkKey);
     res.json({ rows });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// TEMPORARY diagnostic — checking whether production's live Setsub catalog
-// (as opposed to the sandbox this was built against) has GLO's "Campus
-// Booster" plans the user found on Setsub's own site. Remove after use.
-router.get("/_debug/raw-data/:network", requireAdmin, async (req, res, next) => {
-  try {
-    const all = await setsubDataPlans();
-    const plans = all[req.params.network.toLowerCase()] || [];
-    res.json({ count: plans.length, plans });
   } catch (err) {
     next(err);
   }

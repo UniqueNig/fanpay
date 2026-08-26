@@ -144,35 +144,53 @@ export async function getElectricityRate() {
   });
 }
 
-// Broadband (Mifi/router data plans) is its own ProductPrice category, not
-// folded into "data" — Setsub's /services/data is a genuinely separate
-// catalog from Maskawasub's, which is what routes/vtu.js's existing
-// /data-plans still uses for regular SIM data.
+// Broadband (Mifi/router data plans, plus GLO's "Campus Booster" data promo
+// — see below) is its own ProductPrice category, not folded into "data" —
+// Setsub's /services/data is a genuinely separate catalog from
+// Maskawasub's, which is what routes/vtu.js's existing /data-plans still
+// uses for regular SIM data.
 //
-// Matched by NAME keyword, not `dataType` — that field turned out to be
-// unreliable across networks (confirmed live, 2026-08-21): MTN's real
-// broadband plans use dataType "BROADBAND GIFTING", but Airtel's real
-// MIFI/ROUTER/ODU plans are scattered across "AWOOF GIFTING" and "DIRECT
-// GIFTING" instead — the original dataType-only filter silently missed all
-// 6 of them. GLO's "Campus Booster" plans the user separately reported are
-// still not present anywhere in this endpoint's GLO response under any
-// dataType or name pattern (all 41 GLO plans checked directly) — genuinely
-// unconfirmed where those come from, unlike MTN/Airtel here.
+// Matched by Setsub's own `category` field where available — confirmed live
+// against PRODUCTION Setsub (2026-08-26, via the deployed backend, not the
+// sandbox this was originally built and tested against) that every plan
+// carries a `category` ("broadband", "awoof", "gifting", "corporate_gifting",
+// "talk_more") and that's the authoritative signal, not `dataType` (absent
+// on production entries entirely) or a name-keyword guess. Switching to it
+// surfaced a real gap in what had shipped: MTN has 8 real "broadband"
+// category plans in production, but the old dataType/name-regex filter only
+// ever caught 2 of them (the two with "ODU" in the name) — plans like "30GB
+// Monthly Broadband" don't contain any of mifi/router/odu, so they were
+// silently invisible to customers. Airtel's 5 real broadband plans all
+// happen to contain a matching keyword, so Airtel was actually fine either
+// way. GLO/9mobile confirmed to have zero "broadband" category plans — not
+// a bug, genuinely nothing there.
 //
-// Uses developer_price over price when they differ — confirmed live that 2
-// of Airtel's 6 real plans have a lower developer_price (the actual
-// reseller/API-client cost), which `price` alone would have overpriced
-// FanFi's own cost basis on. MTN's 12 plans have price === developer_price
-// on all of them, so this is a no-op there, not a change to what already shipped.
+// The name-keyword and dataType checks are kept as a fallback (OR, not a
+// replacement) purely for sandbox, whose schema doesn't expose `category` —
+// this keeps local sandbox purchase testing working without depending on
+// production access.
+//
+// Campus Booster (the plans the user found on GLO's live catalog,
+// 2026-08-26) is `category: "awoof"` — a GLO data promo, not broadband
+// hardware at all, which is exactly why no broadband-only search ever found
+// it. Matched by name explicitly since it doesn't share broadband's
+// category and there's no other category-based signal to key off; reuses
+// this same "broadband" ProductPrice bucket and purchase pipeline rather
+// than standing up a parallel one for 5 plans.
+//
+// Uses developer_price over price when they differ — confirmed live that
+// some plans (2 of Airtel's 6 real ones) have a lower developer_price (the
+// actual reseller/API-client cost), which `price` alone would have
+// overpriced FanFi's own cost basis on.
 async function fetchBroadbandVariations(network) {
   const allPlans = await setsubDataPlans();
   return (allPlans[network] || [])
-    // OR, not a replacement — MTN's dataType is reliable ("BROADBAND
-    // GIFTING" catches plans like "260GB FUP Monthly Unlimited" whose name
-    // alone wouldn't match any keyword below), but Airtel's isn't (its real
-    // plans are scattered across "AWOOF GIFTING"/"DIRECT GIFTING"), so both
-    // checks are needed together to catch everything on every network.
-    .filter((p) => p.dataType === "BROADBAND GIFTING" || /mifi|router|odu/i.test(p.name))
+    .filter((p) =>
+      p.category === "broadband" ||
+      p.dataType === "BROADBAND GIFTING" ||
+      /mifi|router|odu/i.test(p.name) ||
+      /^campus booster/i.test(p.name)
+    )
     .map((p) => ({ variation_code: String(p.id), name: p.name, variation_amount: p.developer_price ?? p.price }));
 }
 
