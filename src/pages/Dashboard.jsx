@@ -9,7 +9,7 @@ import { useAuth } from "../context/AuthContext";
 import { api } from "../api";
 import { formatNaira, formatDate, formatTime } from "../utils/helpers";
 import {
-  FiFileText, FiSmartphone, FiPhoneCall, FiUsers,
+  FiFileText, FiSmartphone, FiPhoneCall, FiUsers, FiRadio,
   FiArrowUpRight, FiArrowDownLeft, FiEye, FiEyeOff, FiPlusCircle, FiCopy, FiCheck,
 } from "react-icons/fi";
 
@@ -21,6 +21,7 @@ const quickActions = [
   { to: "/recharge?type=airtime", icon: <FiPhoneCall size={22} />, label: "Buy Airtime", color: "text-sky-400", bg: "bg-sky-400/10 border-sky-400/25", hoverBg: "hover:bg-sky-400/20" },
   { to: "/recharge?type=data", icon: <FiSmartphone size={22} />, label: "Buy Data", color: "text-gold", bg: "bg-gold/10 border-gold/25", hoverBg: "hover:bg-gold/20" },
   { to: "/bills", icon: <FiFileText size={22} />, label: "Pay Bills", color: "text-orange-400", bg: "bg-orange-400/10 border-orange-400/25", hoverBg: "hover:bg-orange-400/20" },
+  { to: "/broadband", icon: <FiRadio size={22} />, label: "Broadband", color: "text-teal-400", bg: "bg-teal-400/10 border-teal-400/25", hoverBg: "hover:bg-teal-400/20" },
 ];
 
 // Tiny non-cryptographic hash so the announcement's dismissal key in
@@ -216,7 +217,7 @@ const Dashboard = () => {
         {/* Quick actions */}
         <div className="mb-8">
           <h2 className="font-syne font-semibold text-ink text-base mb-4">Quick Actions</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {quickActions.map((a, i) => (
               <Link
                 key={i}
