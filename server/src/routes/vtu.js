@@ -6,7 +6,7 @@ import { maskawasubBuyData, resolveProviderId } from "../services/maskawasub.js"
 import {
   setsubBuyAirtime, setsubVerifyMeter, setsubPayElectricity,
   setsubVerifyCable, setsubBuyCable, setsubBuyExamPin, setsubBuyData,
-  resolveSetsubProviderId, SETSUB_NETWORKS,
+  setsubFindTransaction, resolveSetsubProviderId, SETSUB_NETWORKS,
 } from "../services/setsub.js";
 import {
   resolveSetsubPlanPrice, listSetsubCatalog, getElectricityRate,
@@ -113,11 +113,56 @@ async function requireBalanceAndPin(uid, chargeAmount, pin, settings) {
 const GENERIC_PURCHASE_FAILURE_MESSAGE =
   "We couldn't complete this purchase right now. Your wallet has already been refunded — please try again in a few minutes, or contact support if this keeps happening.";
 
+// The initial purchase call can fail on FanFi's side (a timeout, a dropped
+// connection, an ambiguous 5xx) even after Setsub has already received and
+// started processing the request server-side — every Setsub purchase is
+// asynchronous by nature (services/setsub.js's assertSuccess: `status: true`
+// only ever means "accepted", never "delivered"), so a slow or missing HTTP
+// response is completely normal, not proof of failure. Refunding on ANY
+// thrown error without checking risks a genuine double-loss: the customer
+// keeps the refund AND the delivered airtime/data/token, while Setsub still
+// debits FanFi's own provider balance for it regardless (reported live,
+// 2026-08-29 — a real Campus Booster purchase Setsub actually delivered
+// after FanFi had already timed out and refunded the customer; the same
+// thing was suspected earlier with electricity, which settles slowly too).
+//
+// Setsub's transaction list is matched by `request_id`, which is always
+// exactly this purchase's own `ref` (see setsubFindTransaction) — checked
+// here before ever refunding. ANY record at all (regardless of its status —
+// success, still processing, even an explicit failure) means Setsub
+// genuinely has this request; trust that over the failed HTTP call rather
+// than refund blind, and let it resolve exactly like any other async
+// purchase (jobs/reconcileVtu.js's cron sweep, or an admin's manual
+// Requery). Only a genuinely empty result — Setsub has no record of this
+// request_id — is treated as a real failure worth refunding immediately.
+//
+// A false negative here (Setsub received it but hasn't indexed it into the
+// list endpoint yet) isn't a dead end: the cron sweep keeps re-checking
+// every 5 minutes regardless of how this first check went, and its own
+// give-up window (see reconcileVtu.js's GIVE_UP_AFTER_MS) is what eventually
+// refunds a purchase that truly never reached Setsub, so money doesn't stay
+// stuck in limbo forever either.
+async function setsubMayHaveReceived(ref) {
+  try {
+    return (await setsubFindTransaction(ref)) != null;
+  } catch {
+    // Can't confirm either way (Setsub's own list endpoint is also down
+    // right now) — the safer default is NOT to refund blind. Deferring to
+    // the cron sweep costs a few minutes' delay; an incorrect immediate
+    // refund can cost real money outright.
+    return true;
+  }
+}
+
 // Debits atomically first (closing the double-spend race a post-purchase
 // debit would leave open — see requireBalanceAndPin above), then attempts
-// the Maskawasub/VTpass purchase. On failure, refunds the debit, reports the
-// real provider error to the admin (SystemLog + throttled email — never to
-// the customer), and throws a sanitized error so the route's existing
+// the Maskawasub/VTpass purchase. On failure, refunds the debit — unless
+// it's a Setsub purchase Setsub itself confirms it actually received (see
+// setsubMayHaveReceived above), in which case this returns normally instead,
+// same as a successful call, and the caller's existing "mark processing"
+// handling takes it from there. On a genuine failure, reports the real
+// provider error to the admin (SystemLog + throttled email — never to the
+// customer), and throws a sanitized error so the route's existing
 // catch/next(err) handling sees a safe, generic message instead of whatever
 // the provider actually said.
 async function debitThenPurchase(uid, amount, ref, title, category, meta, purchase, provider) {
@@ -127,6 +172,8 @@ async function debitThenPurchase(uid, amount, ref, title, category, meta, purcha
     await safeCheckAndUnlock(uid);
     return result;
   } catch (err) {
+    if (provider === "setsub" && (await setsubMayHaveReceived(ref))) return null;
+
     await creditWallet(uid, amount, ref + "_refund", `Refund: failed ${title}`, "↩️", {
       reason: "vtu_purchase_failed",
     });

@@ -18,6 +18,24 @@ const PENDING_STATUSES = ["pending", "initiated", "processing"];
 // live data now can.
 const SUCCESS_STATUSES = ["successful", "success", "delivered"];
 
+// How long a transaction can sit unresolved (no terminal status from the
+// provider, or no record found at all) before this job gives up waiting and
+// refunds it as failed. Deliberately generous — routes/vtu.js's
+// debitThenPurchase now defers to this job rather than refunding
+// immediately the moment a Setsub purchase call is ambiguous (timeout,
+// dropped connection), specifically to avoid refunding something Setsub is
+// still quietly processing (see that file's long comment, 2026-08-29). A
+// short give-up window here would just recreate the same race one layer
+// later. 2 hours is well beyond every confirmed real-world Setsub
+// settlement time seen so far (seconds to a few minutes) while still
+// guaranteeing a stuck transaction doesn't hold a customer's money forever;
+// an admin can always force this sooner via the manual Requery button.
+const GIVE_UP_AFTER_MS = 2 * 60 * 60 * 1000;
+
+function isStale(txn) {
+  return Date.now() - new Date(txn.createdAt).getTime() > GIVE_UP_AFTER_MS;
+}
+
 // Refunds the wallet and records the final status — shared by both provider
 // branches below so a genuine delivery failure (as opposed to "still
 // pending") is handled identically regardless of which API reported it.
@@ -86,7 +104,13 @@ export async function reconcileOneVtuTransaction(txn) {
     // every purchase call). See services/setsub.js's setsubFindTransaction.
     const result = await setsubFindTransaction(txn.reference);
     const status = result?.status;
-    if (!status || PENDING_STATUSES.includes(status)) return null; // still pending, or not found yet
+    if (!status || PENDING_STATUSES.includes(status)) {
+      if (isStale(txn)) {
+        await applyFinalStatus(txn, "failed");
+        return "failed";
+      }
+      return null; // still pending, or not found yet — keep waiting
+    }
     // CONFIRMED with Setsub support (2026-08-20): the token/units aren't at
     // the top level of a /user/transactions row at all — they're nested
     // under provider_summary.service, attached a few seconds after the
@@ -121,7 +145,13 @@ export async function reconcileOneVtuTransaction(txn) {
 
   const result = await maskawasubRequery(kind, maskawasubId);
   const status = result?.Status;
-  if (!status || PENDING_STATUSES.includes(status)) return null; // still pending
+  if (!status || PENDING_STATUSES.includes(status)) {
+    if (isStale(txn)) {
+      await applyFinalStatus(txn, "failed");
+      return "failed";
+    }
+    return null; // still pending
+  }
 
   await applyFinalStatus(txn, status);
   return status;
