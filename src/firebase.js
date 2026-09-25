@@ -1,5 +1,6 @@
 import { initializeApp } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { getAuth, initializeAuth, indexedDBLocalPersistence } from "firebase/auth";
+import { Capacitor } from "@capacitor/core";
 import { getFirestore } from "firebase/firestore";
 import { getAnalytics, isSupported } from "firebase/analytics";
 
@@ -21,7 +22,13 @@ if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
 
 const app = initializeApp(firebaseConfig);
 
-export const auth = getAuth(app);
+// Inside the native app shell getAuth() tries to load Firebase's popup/redirect
+// iframe helper, which hangs in the WebView — initializeAuth with explicit
+// persistence skips it. Google sign-in on native goes through the
+// @capacitor-firebase/authentication plugin instead (see AuthContext).
+export const auth = Capacitor.isNativePlatform()
+  ? initializeAuth(app, { persistence: indexedDBLocalPersistence })
+  : getAuth(app);
 // Used only by the Live Chat feature, which needs true real-time updates
 // that a REST API can't give you. Everything else in this app deliberately
 // goes through the api.js REST client instead of touching Firestore

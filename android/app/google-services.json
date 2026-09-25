@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "774335036749",
+    "project_id": "fanpay-a512a",
+    "storage_bucket": "fanpay-a512a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:774335036749:android:9e338039adcd5988194b04",
+        "android_client_info": {
+          "package_name": "com.fanfi.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "774335036749-t3gpt8ei0n6h6afgjhqt3oqmgu28hgp6.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.fanfi.app",
+            "certificate_hash": "4414f4ea6ab3de5d1930d5c39071d8611fd2161e"
+          }
+        },
+        {
+          "client_id": "774335036749-7cltm78kp6pej5ahsi391vn5mkjs4t52.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCqy9nmP5lqON8kGLHFEurxdr97c1EM2MI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "774335036749-7cltm78kp6pej5ahsi391vn5mkjs4t52.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

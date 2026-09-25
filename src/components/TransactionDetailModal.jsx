@@ -4,6 +4,9 @@ import { FiX, FiShare2, FiDownload, FiArrowUpRight, FiArrowDownLeft, FiFlag, FiR
 import { formatNaira, formatDate, formatTime } from "../utils/helpers";
 import { api } from "../api";
 import FanFiLogo from "./FanFiLogo";
+import { Capacitor } from "@capacitor/core";
+
+const canShare = Capacitor.isNativePlatform() || !!navigator.share;
 
 // Which page (and prefill) a "Repeat" tap should land on — null for
 // anything not safely repeatable (deposits, bonuses, refunds, WAEC/JAMB
@@ -148,6 +151,28 @@ const TransactionDetailModal = ({ transaction, onClose, allowRepeat = false }) =
     URL.revokeObjectURL(url);
   };
 
+  // Android/iOS WebViews support neither <a download> nor navigator.share
+  // with files, so in the app write the PNG to the cache dir and open the
+  // native share sheet (which also offers "Save to Photos/Files").
+  const shareNative = async (blob) => {
+    const [{ Filesystem, Directory }, { Share }] = await Promise.all([
+      import("@capacitor/filesystem"),
+      import("@capacitor/share"),
+    ]);
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result).split(",")[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    const { uri } = await Filesystem.writeFile({
+      path: `fanfi-receipt-${tx.reference}.png`,
+      data,
+      directory: Directory.Cache,
+    });
+    await Share.share({ title: "FanFi Receipt", text: tx.title, files: [uri] });
+  };
+
   const handleShare = async () => {
     setSharing(true);
     setShareError("");
@@ -158,6 +183,20 @@ const TransactionDetailModal = ({ transaction, onClose, allowRepeat = false }) =
     } catch (err) {
       console.error("Receipt image generation failed:", err);
       setShareError("Could not generate receipt. Try again.");
+      setSharing(false);
+      return;
+    }
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await shareNative(blob);
+      } catch (err) {
+        // Dismissing the share sheet rejects too — only surface real failures.
+        if (!/cancel/i.test(err?.message || "")) {
+          console.error("Native receipt share failed:", err);
+          setShareError("Could not share receipt. Try again.");
+        }
+      }
       setSharing(false);
       return;
     }
@@ -271,8 +310,8 @@ const TransactionDetailModal = ({ transaction, onClose, allowRepeat = false }) =
             disabled={sharing}
             className="btn-iris w-full flex items-center justify-center gap-2 disabled:opacity-60"
           >
-            {navigator.share ? <FiShare2 size={15} /> : <FiDownload size={15} />}
-            {sharing ? "Generating..." : navigator.share ? "Share Receipt" : "Download Receipt"}
+            {canShare ? <FiShare2 size={15} /> : <FiDownload size={15} />}
+            {sharing ? "Generating..." : canShare ? "Share Receipt" : "Download Receipt"}
           </button>
 
           {repeatTarget && (

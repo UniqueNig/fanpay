@@ -5,6 +5,10 @@ import { api } from "../api";
 import { formatNaira, formatDate } from "../utils/helpers";
 import { FiCheck, FiCopy, FiGift, FiUsers, FiUserCheck, FiCreditCard, FiShoppingBag } from "react-icons/fi";
 
+// Absolute site URL, not window.location.origin — inside the mobile app the
+// origin is https://localhost, which would make shared referral links useless.
+const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://fanpay-peach.vercel.app").replace(/\/+$/, "");
+
 export const ChecklistItem = ({ done, label, sublabel }) => (
   <div className="flex items-center gap-3 py-3">
     <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${done ? "bg-iris/15 text-iris border border-iris/25" : "bg-surface text-ink/30 border border-line"}`}>
@@ -37,7 +41,7 @@ const Rewards = () => {
   }, []);
 
   const referralLink = data?.referral.referralCode
-    ? `${window.location.origin}/signup?ref=${data.referral.referralCode}`
+    ? `${SITE_URL}/signup?ref=${data.referral.referralCode}`
     : "";
 
   const copyLink = () => {

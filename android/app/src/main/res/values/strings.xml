@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FanFi</string>
+    <string name="title_activity_main">FanFi</string>
+    <string name="package_name">com.fanfi.app</string>
+    <string name="custom_url_scheme">com.fanfi.app</string>
+</resources>

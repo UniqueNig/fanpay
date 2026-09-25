@@ -7,8 +7,11 @@ import {
   updateProfile,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithCredential,
   sendPasswordResetEmail,
 } from "firebase/auth";
+import { Capacitor } from "@capacitor/core";
+import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import { auth } from "../firebase";
 import { api } from "../api";
 
@@ -56,15 +59,28 @@ export const AuthProvider = ({ children }) => {
   };
 
   const loginWithGoogle = async (referralCode) => {
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-    const result = await signInWithPopup(auth, provider);
+    let result;
+    if (Capacitor.isNativePlatform()) {
+      // Popups don't work in the app WebView — use the native Google account
+      // picker, then hand its credential to the JS SDK so auth.currentUser
+      // (and the ID tokens api.js sends) work exactly as on the web.
+      const native = await FirebaseAuthentication.signInWithGoogle();
+      const credential = GoogleAuthProvider.credential(native.credential?.idToken);
+      result = await signInWithCredential(auth, credential);
+    } else {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      result = await signInWithPopup(auth, provider);
+    }
     await ensureUserProfile(result.user.displayName || "", result.user.phoneNumber || "", referralCode);
     recordLogin();
     return result;
   };
 
-  const logout = () => signOut(auth);
+  const logout = async () => {
+    if (Capacitor.isNativePlatform()) await FirebaseAuthentication.signOut().catch(() => {});
+    return signOut(auth);
+  };
 
   const resetPassword = (email) => sendPasswordResetEmail(auth, email);
 

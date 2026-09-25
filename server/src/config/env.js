@@ -21,8 +21,13 @@ export const env = {
   port: process.env.PORT || 4000,
   // Comma-separated so both a local dev frontend and the deployed one can hit
   // the same backend without editing env vars every time you switch between them.
-  allowedOrigins: (process.env.ALLOWED_ORIGIN || "http://localhost:5173")
-    .split(",")
+  // The Capacitor mobile app's WebView origins (Android, iOS) are always
+  // allowed on top of that, so shipping the app never needs an env change.
+  allowedOrigins: [
+    ...(process.env.ALLOWED_ORIGIN || "http://localhost:5173").split(","),
+    "https://localhost",
+    "capacitor://localhost",
+  ]
     .map((o) => o.trim())
     .filter(Boolean),
   mongodbUri: process.env.MONGODB_URI,
