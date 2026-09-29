@@ -7,7 +7,7 @@ import { api } from "../../api";
 import { formatNaira, formatDate, formatTime } from "../../utils/helpers";
 import {
   FiArrowLeft, FiArrowUpRight, FiArrowDownLeft, FiAlertCircle,
-  FiShield, FiShieldOff, FiPlusCircle, FiMinusCircle, FiX, FiCheck, FiCode,
+  FiShield, FiShieldOff, FiPlusCircle, FiMinusCircle, FiX, FiCheck, FiCode, FiBell,
 } from "react-icons/fi";
 
 const AdjustModal = ({ type, onClose, onSubmit, submitting }) => {
@@ -72,6 +72,64 @@ const AdjustModal = ({ type, onClose, onSubmit, submitting }) => {
   );
 };
 
+const PushModal = ({ onClose, onSubmit, submitting }) => {
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!title.trim() || !body.trim()) return;
+    onSubmit({ title: title.trim(), body: body.trim() });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4 bg-black/60 backdrop-blur-sm">
+      <div className="card-flat p-6 w-full max-w-sm">
+        <div className="flex items-center justify-between mb-5">
+          <h2 className="font-syne font-bold text-ink text-lg">Send Notification</h2>
+          <button onClick={onClose} className="text-ink/40 hover:text-ink">
+            <FiX size={18} />
+          </button>
+        </div>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <div>
+            <label className="text-ink/60 font-dm text-xs mb-1.5 block">Title</label>
+            <input
+              type="text"
+              maxLength={100}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="input-field-light"
+              placeholder="e.g. Your dispute has been resolved"
+              required
+              autoFocus
+            />
+          </div>
+          <div>
+            <label className="text-ink/60 font-dm text-xs mb-1.5 block">Message</label>
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              className="input-field-light resize-none"
+              placeholder="Shown on the user's phone"
+              required
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-iris flex items-center justify-center gap-2 mt-1 disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {submitting ? "Sending..." : "Send to phone"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
+
 const AdminUserDetail = () => {
   const { uid } = useParams();
   const [user, setUser] = useState(null);
@@ -83,6 +141,8 @@ const AdminUserDetail = () => {
   const [adjustType, setAdjustType] = useState(null); // "credit" | "debit" | null
   const [submitting, setSubmitting] = useState(false);
   const [suspending, setSuspending] = useState(false);
+  const [pushOpen, setPushOpen] = useState(false);
+  const [pushSending, setPushSending] = useState(false);
 
   const [transactions, setTransactions] = useState([]);
   const [txLoading, setTxLoading] = useState(true);
@@ -157,6 +217,21 @@ const AdminUserDetail = () => {
       setActionError(err.message || "Failed to adjust wallet.");
     }
     setSubmitting(false);
+  };
+
+  const handlePush = async ({ title, body }) => {
+    setPushSending(true);
+    setActionError("");
+    setActionSuccess("");
+    try {
+      const res = await api.post(`/admin/users/${uid}/push`, { title, body });
+      setActionSuccess(`Notification sent to ${res.sent} of ${res.devices} device${res.devices === 1 ? "" : "s"}.`);
+      setPushOpen(false);
+    } catch (err) {
+      setActionError(err.message || "Failed to send notification.");
+      setPushOpen(false);
+    }
+    setPushSending(false);
   };
 
   const toggleSuspend = async () => {
@@ -316,6 +391,17 @@ const AdminUserDetail = () => {
                   Debit Wallet
                 </button>
               </div>
+              <button
+                onClick={() => setPushOpen(true)}
+                disabled={!user.pushDevices}
+                title={user.pushDevices ? "" : "This user hasn't enabled notifications in the mobile app"}
+                className="w-full mt-3 flex items-center justify-center gap-2 bg-surface border border-line text-ink/70 hover:text-ink hover:bg-iris/10 font-dm text-sm font-medium px-4 py-2.5 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-surface"
+              >
+                <FiBell size={15} />
+                {user.pushDevices
+                  ? `Send Notification (${user.pushDevices} device${user.pushDevices === 1 ? "" : "s"})`
+                  : "Send Notification — app notifications not enabled"}
+              </button>
             </div>
 
             {/* Transactions */}
@@ -367,6 +453,7 @@ const AdminUserDetail = () => {
       </div>
 
       {selectedTx && <TransactionDetailModal transaction={selectedTx} onClose={() => setSelectedTx(null)} />}
+      {pushOpen && <PushModal onClose={() => setPushOpen(false)} onSubmit={handlePush} submitting={pushSending} />}
       {adjustType && (
         <AdjustModal
           type={adjustType}

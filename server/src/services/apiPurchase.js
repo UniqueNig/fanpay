@@ -93,13 +93,15 @@ export async function debitThenPurchaseApi({ apiKey, developer, amount, referenc
     return result;
   }
 
-  await debitWallet(developer.uid, amount, reference, title, category, { ...meta, sandbox: false });
+  // No push alerts for API traffic — a developer reselling at volume would
+  // get one per sale.
+  await debitWallet(developer.uid, amount, reference, title, category, { ...meta, sandbox: false }, { notify: false });
   try {
     return await purchase();
   } catch (err) {
     await creditWallet(developer.uid, amount, reference + "_refund", `Refund: ${title}`, "↩️", {
       reason: "api_purchase_failed",
-    });
+    }, { notify: false });
     throw err;
   }
 }

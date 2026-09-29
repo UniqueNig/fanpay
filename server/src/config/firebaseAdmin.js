@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { initializeApp, cert } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { getMessaging } from "firebase-admin/messaging";
 import { env } from "./env.js";
 
 function loadServiceAccount() {
@@ -21,3 +22,5 @@ export const firebaseAuth = getAuth(app);
 // messages and post AI replies, same project/database the client SDK
 // (src/firebase.js) reads and writes through.
 export const firestoreDb = getFirestore(app);
+// FCM — push notifications to the mobile app (services/push.js).
+export const firebaseMessaging = getMessaging(app);

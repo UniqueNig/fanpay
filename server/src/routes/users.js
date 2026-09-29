@@ -6,6 +6,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { ApiError } from "../middleware/errorHandler.js";
 import { sendWelcomeEmail } from "../services/email.js";
 import { generateReferralCode, grantWelcomeBonusIfEnabled, linkReferral } from "../services/growthEngine.js";
+import { registerPushToken, unregisterPushToken } from "../services/push.js";
 
 const router = Router();
 
@@ -54,7 +55,8 @@ router.get("/me", requireAuth, async (req, res, next) => {
       .lean();
 
     // Never send the hash itself — just whether one exists.
-    const { transactionPinHash, ...userWithoutPinHash } = user.toObject();
+    // pushTokens: device identifiers, no use to the browser.
+    const { transactionPinHash, pushTokens, ...userWithoutPinHash } = user.toObject();
 
     res.json({
       user: {
@@ -199,5 +201,31 @@ router.patch(
     }
   }
 );
+
+// Mobile app registers its FCM device token after login, and removes it on
+// logout so a signed-out phone stops receiving that account's alerts.
+const pushTokenRule = body("token").isString().trim().isLength({ min: 20, max: 4096 }).withMessage("Invalid push token.");
+
+router.post("/me/push-token", requireAuth, [pushTokenRule], async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+  try {
+    await registerPushToken(req.uid, req.body.token.trim());
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/me/push-token/remove", requireAuth, [pushTokenRule], async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+  try {
+    await unregisterPushToken(req.uid, req.body.token.trim());
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;

@@ -27,6 +27,9 @@ const userSchema = new mongoose.Schema(
     // Locked after too many wrong PINs — only cleared via an admin-approved
     // PIN reset request (server/src/routes/adminPinRequests.js), not a timer.
     pinLocked: { type: Boolean, default: false },
+    // FCM device tokens from the mobile app, one per signed-in device (capped
+    // at 10 in services/push.js). Tokens FCM reports as dead are pruned on send.
+    pushTokens: { type: [String], default: [] },
     // Aspfiy reserved virtual accounts (alternative funding to Paystack) —
     // permanent, not one-off: any transfer to either account credits this
     // wallet at any time. Reserved lazily on first request, not at signup

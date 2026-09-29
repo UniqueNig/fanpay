@@ -8,6 +8,7 @@ import { User } from "../models/User.js";
 import { Transaction } from "../models/Transaction.js";
 import { DeveloperAccount } from "../models/DeveloperAccount.js";
 import { ApiKey } from "../models/ApiKey.js";
+import { sendPushToUser } from "../services/push.js";
 
 const router = Router();
 
@@ -208,7 +209,9 @@ router.get("/users/:uid", requireAdmin, async (req, res, next) => {
       };
     }
 
-    res.json({ user: { ...user, developer } });
+    // Device tokens stay server-side — the admin UI only needs the count.
+    const { pushTokens = [], ...rest } = user;
+    res.json({ user: { ...rest, developer, pushDevices: pushTokens.length } });
   } catch (err) {
     next(err);
   }
@@ -267,6 +270,31 @@ router.post(
 
       const updated = await User.findOne({ uid });
       res.json({ success: true, newBalance: updated.balance, reference });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+router.post(
+  "/users/:uid/push",
+  requireAdmin,
+  [
+    body("title").isString().trim().notEmpty().isLength({ max: 100 }).withMessage("Title is required (max 100 characters)."),
+    body("body").isString().trim().notEmpty().isLength({ max: 500 }).withMessage("Message is required (max 500 characters)."),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+
+    try {
+      const { uid } = req.params;
+      if (!(await User.exists({ uid }))) throw new ApiError(404, "User not found.");
+
+      const result = await sendPushToUser(uid, { title: req.body.title, body: req.body.body });
+      if (!result.devices) throw new ApiError(400, "This user hasn't enabled notifications in the mobile app.");
+      if (!result.sent) throw new ApiError(502, "Couldn't deliver to any of this user's devices.");
+      res.json({ success: true, ...result });
     } catch (err) {
       next(err);
     }

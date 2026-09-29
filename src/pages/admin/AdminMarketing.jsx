@@ -203,7 +203,8 @@ const AdminMarketing = () => {
     if (!title.trim() || !body.trim()) return;
     setSending(true);
     try {
-      await api.post("/admin/notifications", { title: title.trim(), body: body.trim() });
+      const res = await api.post("/admin/notifications", { title: title.trim(), body: body.trim() });
+      if (res.pushed === false) setError("Saved to the notification bell, but the push to phones failed. Check the server logs.");
       setTitle(""); setBody("");
       setNotifCursor(null);
       loadNotifications();
@@ -290,8 +291,8 @@ const AdminMarketing = () => {
             <div className="card-flat p-5 mb-6">
               <p className="text-ink font-syne font-semibold text-sm mb-3">Broadcast Notification</p>
               <p className="text-ink/30 font-dm text-xs mb-3">
-                In-app only — appears wherever the customer app reads the `notifications` collection.
-                This does not send push notifications or emails; that needs FCM/an ESP wired in separately.
+                Shows under the notification bell for everyone, and is also sent as a push
+                notification to every phone with the FanFi app and notifications allowed.
               </p>
               <form onSubmit={sendNotification} className="flex flex-col gap-3">
                 <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" className="input-field-light" />

@@ -4,6 +4,7 @@ import { requireAdmin } from "../middleware/requireAdmin.js";
 import { ApiError } from "../middleware/errorHandler.js";
 import { Coupon } from "../models/Coupon.js";
 import { Notification } from "../models/Notification.js";
+import { sendPushToAll } from "../services/push.js";
 import { Referral } from "../models/Referral.js";
 import { WelcomeBonus } from "../models/WelcomeBonus.js";
 import { User } from "../models/User.js";
@@ -110,7 +111,16 @@ router.post(
 
     try {
       const notification = await Notification.create({ title: req.body.title, body: req.body.body });
-      res.status(201).json({ success: true, notification });
+      // Also push it to every mobile app install. The bell-icon notification
+      // is already saved, so a push failure is reported, not fatal.
+      let pushed = true;
+      try {
+        await sendPushToAll({ title: notification.title, body: notification.body, data: { route: "/dashboard" } });
+      } catch (err) {
+        pushed = false;
+        console.error("Broadcast push failed:", err.message);
+      }
+      res.status(201).json({ success: true, notification, pushed });
     } catch (err) {
       next(err);
     }

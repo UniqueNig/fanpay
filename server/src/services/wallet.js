@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { User } from "../models/User.js";
 import { Transaction } from "../models/Transaction.js";
 import { ApiError } from "../middleware/errorHandler.js";
+import { notifyTransaction } from "./push.js";
 
 // Duplicate reference → E11000 on the unique index. Treated as an idempotent
 // no-op since it means this reference was already credited/debited.
@@ -27,9 +28,12 @@ function assertPositiveAmount(amount) {
 // email, where the same deposit can legitimately reach this function twice
 // via two different delivery paths — see routes/webhooks.js) should check
 // this rather than assuming every call means a genuinely new credit.
-export async function creditWallet(uid, amount, reference, title = "Wallet Deposit", category = "💳", meta = {}) {
+//
+// Pass { notify: false } to skip the push alert (developer API traffic).
+export async function creditWallet(uid, amount, reference, title = "Wallet Deposit", category = "💳", meta = {}, { notify = true } = {}) {
   assertPositiveAmount(amount);
   const session = await mongoose.startSession();
+  let balance;
   try {
     await session.withTransaction(async () => {
       const user = await User.findOne({ uid }).session(session);
@@ -42,7 +46,9 @@ export async function creditWallet(uid, amount, reference, title = "Wallet Depos
 
       user.balance += amount;
       await user.save({ session });
+      balance = user.balance;
     });
+    if (notify) notifyTransaction(uid, { type: "credit", amount, title, reference, balance });
     return true;
   } catch (err) {
     if (isDuplicateKeyError(err)) return false; // already processed
@@ -59,6 +65,7 @@ export async function creditWallet(uid, amount, reference, title = "Wallet Depos
 export async function transferBetweenWallets({ senderUid, recipientUid, amount, reference, senderMeta = {}, recipientMeta = {} }) {
   assertPositiveAmount(amount);
   const session = await mongoose.startSession();
+  let senderBalance, recipientBalance;
   try {
     await session.withTransaction(async () => {
       const sender = await User.findOne({ uid: senderUid }).session(session);
@@ -81,6 +88,14 @@ export async function transferBetweenWallets({ senderUid, recipientUid, amount, 
       );
       recipient.balance += amount;
       await recipient.save({ session });
+      senderBalance = sender.balance;
+      recipientBalance = recipient.balance;
+    });
+    notifyTransaction(senderUid, {
+      type: "debit", amount, title: senderMeta.title || "Wallet Transfer", reference, balance: senderBalance,
+    });
+    notifyTransaction(recipientUid, {
+      type: "credit", amount, title: recipientMeta.title || "Wallet Transfer", reference: `${reference}_in`, balance: recipientBalance,
     });
   } catch (err) {
     if (isDuplicateKeyError(err)) return; // already processed
@@ -90,9 +105,10 @@ export async function transferBetweenWallets({ senderUid, recipientUid, amount, 
   }
 }
 
-export async function debitWallet(uid, amount, reference, title, category = "💸", meta = {}) {
+export async function debitWallet(uid, amount, reference, title, category = "💸", meta = {}, { notify = true } = {}) {
   assertPositiveAmount(amount);
   const session = await mongoose.startSession();
+  let balance;
   try {
     await session.withTransaction(async () => {
       const user = await User.findOne({ uid }).session(session);
@@ -106,7 +122,9 @@ export async function debitWallet(uid, amount, reference, title, category = "�
 
       user.balance -= amount;
       await user.save({ session });
+      balance = user.balance;
     });
+    if (notify) notifyTransaction(uid, { type: "debit", amount, title, reference, balance });
   } catch (err) {
     if (isDuplicateKeyError(err)) return; // already processed
     throw err;

@@ -53,6 +53,7 @@ import AdminLiveChat from "./pages/admin/AdminLiveChat";
 import AdminAssistant from "./pages/admin/AdminAssistant";
 import ChatWidget from "./components/ChatWidget";
 import ScrollToHash from "./components/ScrollToHash";
+import PushNotifications from "./components/PushNotifications";
 
 function App() {
   return (
@@ -60,6 +61,7 @@ function App() {
     <AuthProvider>
       <BrowserRouter>
         <ScrollToHash />
+        <PushNotifications />
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/login" element={<Login />} />

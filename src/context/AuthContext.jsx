@@ -14,6 +14,7 @@ import { Capacitor } from "@capacitor/core";
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication";
 import { auth } from "../firebase";
 import { api } from "../api";
+import { disablePush } from "../push";
 
 const AuthContext = createContext();
 
@@ -78,6 +79,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
+    await disablePush();
     if (Capacitor.isNativePlatform()) await FirebaseAuthentication.signOut().catch(() => {});
     return signOut(auth);
   };

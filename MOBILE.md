@@ -43,3 +43,18 @@ npx capacitor-assets generate --android --iconBackgroundColor '#1d1734' --iconBa
 - `src/context/AuthContext.jsx` — Google sign-in via `@capacitor-firebase/authentication`.
 - `src/components/TransactionDetailModal.jsx` — receipts shared via `@capacitor/share`.
 - Referral links use `VITE_SITE_URL`, not `window.location.origin`.
+
+## Push notifications (FCM)
+
+- The app asks for notification permission after login and registers the phone's
+  FCM token with `POST /api/users/me/push-token` (`src/push.js`,
+  `src/components/PushNotifications.jsx`). Logout removes it.
+- Server side lives in `server/src/services/push.js`:
+  - **Transaction alerts** — sent automatically from `services/wallet.js` on every
+    credit/debit (developer API traffic opts out with `{ notify: false }`).
+  - **Broadcasts** — the admin Marketing → Notifications form also pushes to the
+    `all-users` FCM topic.
+  - **One user** — admin user page → *Send Notification* (`POST /api/admin/users/:uid/push`).
+- Android channels: `transactions` and `announcements` (users can mute each in
+  system settings). Status-bar icon: `res/drawable-*/ic_stat_notify.png`.
+- No extra keys needed — uses the existing Firebase service account and `google-services.json`.
