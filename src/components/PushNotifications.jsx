@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { useAuth } from "../context/AuthContext";
@@ -11,6 +11,14 @@ const PushNotifications = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  // Refs so the listeners below are attached exactly once — depending on
+  // navigate/showToast directly re-subscribed them on every route change.
+  const navigateRef = useRef(navigate);
+  const showToastRef = useRef(showToast);
+  useEffect(() => {
+    navigateRef.current = navigate;
+    showToastRef.current = showToast;
+  });
 
   // Listeners go on at startup, not after login, so a tap that cold-starts
   // the app is still delivered.
@@ -28,11 +36,11 @@ const PushNotifications = () => {
         // Android doesn't display a notification that arrives while the app
         // is open, so show it as a toast instead.
         Push.addListener("pushNotificationReceived", (n) => {
-          showToast([n.title, n.body].filter(Boolean).join(" — "), "info");
+          showToastRef.current([n.title, n.body].filter(Boolean).join(" — "), "info");
         }),
         Push.addListener("pushNotificationActionPerformed", ({ notification }) => {
           const route = notification.data?.route;
-          if (typeof route === "string" && route.startsWith("/")) navigate(route);
+          if (typeof route === "string" && route.startsWith("/")) navigateRef.current(route);
         }),
       ]);
       if (cancelled) added.forEach((h) => h.remove());
@@ -43,7 +51,7 @@ const PushNotifications = () => {
       cancelled = true;
       handles.forEach((h) => h.remove());
     };
-  }, [navigate, showToast]);
+  }, []);
 
   // Re-registering on every login is cheap and keeps the server's token
   // current if FCM rotated it or another account used this phone meanwhile.

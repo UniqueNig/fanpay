@@ -6,7 +6,6 @@ import { api } from "./api";
 const isNative = Capacitor.isNativePlatform();
 const TOKEN_KEY = "fanfi-push-token";
 
-const loadPlugin = () => import("@capacitor/push-notifications").then((m) => m.PushNotifications);
 
 // Channel ids must match CHANNELS in server/src/services/push.js. Android
 // lets users mute each one separately under the app's notification settings.
@@ -27,7 +26,10 @@ export async function savePushToken(token) {
 // components/PushNotifications.jsx.
 export async function enablePush() {
   if (!isNative) return;
-  const PushNotifications = await loadPlugin();
+  // Destructure from the module — never return a Capacitor plugin from a
+  // promise: resolving it probes .then, which the plugin proxy forwards to
+  // native and throws "PushNotifications.then() is not implemented".
+  const { PushNotifications } = await import("@capacitor/push-notifications");
 
   let { receive } = await PushNotifications.checkPermissions();
   if (receive === "prompt" || receive === "prompt-with-rationale") {
