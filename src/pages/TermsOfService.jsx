@@ -31,7 +31,7 @@ const SECTIONS = [
   },
   {
     title: "Questions",
-    body: "Reach us at support@fanfi.ng with any question about these terms.",
+    body: "Reach us at faniyie9@gmail.com with any question about these terms.",
   },
 ];
 

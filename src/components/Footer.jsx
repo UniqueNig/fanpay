@@ -50,7 +50,7 @@ const Footer = () => (
               <FiPhone size={13} className="shrink-0" /> 08147261388
             </span>
             <span className="flex items-center gap-2">
-              <FiMail size={13} className="shrink-0" /> support@fanfi.ng
+              <FiMail size={13} className="shrink-0" /> faniyie9@gmail.com
             </span>
           </div>
         </div>

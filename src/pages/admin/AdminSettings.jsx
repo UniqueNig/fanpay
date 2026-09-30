@@ -106,7 +106,7 @@ const AdminSettings = () => {
             )}
             <div>
               <label className="text-ink/60 font-dm text-xs mb-1.5 block">Support Email</label>
-              <input className="input-field-light" defaultValue={general.supportEmail} onBlur={(e) => save({ general: { ...general, supportEmail: e.target.value } })} placeholder="support@fanfi.ng" />
+              <input className="input-field-light" defaultValue={general.supportEmail} onBlur={(e) => save({ general: { ...general, supportEmail: e.target.value } })} placeholder="faniyie9@gmail.com" />
             </div>
             <div>
               <label className="text-ink/60 font-dm text-xs mb-1.5 block">Support Phone</label>

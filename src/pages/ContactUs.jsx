@@ -7,7 +7,7 @@ import { FiMapPin, FiPhone, FiMail, FiMessageCircle } from "react-icons/fi";
 
 const CONTACTS = [
   { icon: FiPhone, label: "Phone", value: "08147261388" },
-  { icon: FiMail, label: "Email", value: "support@fanfi.ng" },
+  { icon: FiMail, label: "Email", value: "faniyie9@gmail.com" },
   { icon: FiMapPin, label: "Address", value: "Abeokuta, Ogun State" },
 ];
 

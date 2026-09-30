@@ -27,7 +27,7 @@ const SECTIONS = [
   },
   {
     title: "Questions",
-    body: "Reach us at support@fanfi.ng with any question about how your data is handled.",
+    body: "Reach us at faniyie9@gmail.com with any question about how your data is handled.",
   },
 ];
 
