@@ -20,12 +20,17 @@ function headers() {
 // for the same person, not just per-bank — reusing one for both the Paga
 // and Palmpay calls fails the second with "Refrence already exist" (their
 // typo, not mine).
-export function buildReference(uid, bank) {
-  return `fanpay-${uid}-${bank}`;
+//
+// `attempt` > 0 appends "-<n>": used only to recover when Aspfiy already
+// holds the plain reference but our database lost the account it created
+// (see routes/deposits.js). Transfers to that orphaned account still carry
+// the old reference, which still parses to the same uid.
+export function buildReference(uid, bank, attempt = 0) {
+  return `fanpay-${uid}-${bank}${attempt ? `-${attempt}` : ""}`;
 }
 
 export function parseReference(reference) {
-  const match = /^fanpay-(.+)-(paga|palmpay)$/.exec(reference || "");
+  const match = /^fanpay-(.+)-(paga|palmpay)(?:-d+)?$/.exec(reference || "");
   return match ? { uid: match[1], bank: match[2] } : null;
 }
 

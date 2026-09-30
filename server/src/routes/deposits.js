@@ -48,25 +48,42 @@ router.get("/virtual-accounts", requireAuth, async (req, res, next) => {
         throw new ApiError(500, "Funding accounts are temporarily unavailable — PUBLIC_API_URL is misconfigured. Contact support.");
       }
 
-      if (needsPaga) {
-        const account = await aspfiyReserveAccount("paga", {
-          email: user.email, reference: buildReference(user.uid, "paga"),
-          firstName, lastName, phone: user.phone, webhookUrl,
-        });
-        user.virtualAccounts.paga = {
-          accountNumber: account.account_number, accountName: account.account_name, bankName: account.bank_name,
-        };
+      // Each bank is reserved and SAVED on its own. Previously both were
+      // saved together at the end, so if the second call failed, the first
+      // account existed at Aspfiy but was never recorded — and every retry
+      // then hit "Refrence already exist" on it forever, leaving the user
+      // with no funding account at all.
+      let lastError = null;
+      for (const bank of [needsPaga && "paga", needsPalmpay && "palmpay"].filter(Boolean)) {
+        try {
+          let account;
+          for (let attempt = 0; ; attempt++) {
+            try {
+              account = await aspfiyReserveAccount(bank, {
+                email: user.email, reference: buildReference(user.uid, bank, attempt),
+                firstName, lastName, phone: user.phone, webhookUrl,
+              });
+              break;
+            } catch (err) {
+              // Reference consumed by an account we never saved — reserve a
+              // fresh one under a suffixed reference instead.
+              if (attempt < 3 && /already exist/i.test(err.message)) continue;
+              throw err;
+            }
+          }
+          user.virtualAccounts[bank] = {
+            accountNumber: account.account_number, accountName: account.account_name, bankName: account.bank_name,
+          };
+          await user.save();
+        } catch (err) {
+          lastError = err;
+        }
       }
-      if (needsPalmpay) {
-        const account = await aspfiyReserveAccount("palmpay", {
-          email: user.email, reference: buildReference(user.uid, "palmpay"),
-          firstName, lastName, phone: user.phone, webhookUrl,
-        });
-        user.virtualAccounts.palmpay = {
-          accountNumber: account.account_number, accountName: account.account_name, bankName: account.bank_name,
-        };
+      // One working account is enough to fund the wallet — only fail when
+      // there's none at all.
+      if (!user.virtualAccounts?.paga?.accountNumber && !user.virtualAccounts?.palmpay?.accountNumber && lastError) {
+        throw lastError;
       }
-      await user.save();
     }
 
     res.json({ virtualAccounts: user.virtualAccounts });
