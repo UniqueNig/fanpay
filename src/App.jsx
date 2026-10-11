@@ -1,5 +1,6 @@
 import React from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
 import { AuthProvider } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -55,6 +56,8 @@ import AdminAssistant from "./pages/admin/AdminAssistant";
 import ChatWidget from "./components/ChatWidget";
 import ScrollToHash from "./components/ScrollToHash";
 import PushNotifications from "./components/PushNotifications";
+import AppBackButton from "./components/AppBackButton";
+import AppWelcome from "./pages/AppWelcome";
 
 function App() {
   return (
@@ -63,8 +66,11 @@ function App() {
       <BrowserRouter>
         <ScrollToHash />
         <PushNotifications />
+        <AppBackButton />
         <Routes>
-          <Route path="/" element={<Home />} />
+          {/* The app skips the marketing homepage: dashboard if signed in,
+              otherwise a sign up / log in screen. The website is unchanged. */}
+          <Route path="/" element={Capacitor.isNativePlatform() ? <AppWelcome /> : <Home />} />
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
           <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />

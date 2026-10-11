@@ -45,7 +45,7 @@ const Signup = () => {
     try {
       await signup(form.email, form.password, form.fullName, form.phone, form.referralCode.trim());
       showToast("Account created successfully. Welcome to FanFi!", "success");
-      navigate("/dashboard");
+      navigate("/dashboard", { replace: true });
     } catch (err) {
       const msg = err.message || "Failed to create account. Try again.";
       setError(msg);
@@ -60,7 +60,7 @@ const Signup = () => {
     try {
       await loginWithGoogle(form.referralCode.trim());
       showToast("Account created successfully. Welcome to FanFi!", "success");
-      navigate("/dashboard");
+      navigate("/dashboard", { replace: true });
     } catch (err) {
       if (err.code !== "auth/popup-closed-by-user") {
         const msg =

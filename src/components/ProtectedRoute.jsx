@@ -1,5 +1,6 @@
 import React from "react";
 import { Navigate } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
 import { useAuth } from "../context/AuthContext";
 import DashboardLayout from "./DashboardLayout";
 import PageSkeleton from "./PageSkeleton";
@@ -19,7 +20,9 @@ const ProtectedRoute = ({ children }) => {
     );
   }
 
-  if (!user) return <Navigate to="/login" replace />;
+  // In the app, signed-out users (logout, expired session) land on the
+  // sign up / log in welcome screen rather than straight on the login form.
+  if (!user) return <Navigate to={Capacitor.isNativePlatform() ? "/" : "/login"} replace />;
   return children;
 };
 

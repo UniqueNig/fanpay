@@ -34,7 +34,7 @@ const Login = () => {
     try {
       await login(email, password);
       showToast("Signed in successfully.", "success");
-      navigate("/dashboard");
+      navigate("/dashboard", { replace: true });
     } catch (err) {
       const msg = "Invalid email or password. Please try again.";
       setError(msg);
@@ -64,7 +64,7 @@ const Login = () => {
     try {
       await loginWithGoogle();
       showToast("Signed in successfully.", "success");
-      navigate("/dashboard");
+      navigate("/dashboard", { replace: true });
     } catch (err) {
       if (err.code !== "auth/popup-closed-by-user") {
         const msg =
