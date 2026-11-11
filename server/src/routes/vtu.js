@@ -205,7 +205,7 @@ router.get("/data-plans/:network", requireAuth, async (req, res, next) => {
   try {
     const networkKey = req.params.network.toLowerCase();
     if (!(await resolveProviderId("network", networkKey))) throw new ApiError(400, `Unknown network: ${req.params.network}`);
-    const rows = await listDataCatalog(networkKey);
+    const rows = await listDataCatalog(networkKey, { includeOffCatalog: false });
     res.json({
       content: {
         varations: rows.filter((r) => r.active).map((r) => ({

@@ -57,7 +57,7 @@ router.get("/public-teaser", async (req, res, next) => {
 
     const dataPlans = {};
     for (const network of Object.keys(MASKAWASUB_NETWORK)) {
-      const rows = await listDataCatalog(network);
+      const rows = await listDataCatalog(network, { includeOffCatalog: false });
       dataPlans[network] = rows
         .filter((r) => r.active)
         .sort((a, b) => a.sellingPrice - b.sellingPrice)

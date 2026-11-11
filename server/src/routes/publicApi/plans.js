@@ -15,7 +15,7 @@ router.get("/data-plans/:network", requireApiKey, perKeyLimiter, logApiRequest, 
   try {
     const networkKey = req.params.network.toLowerCase();
     if (!(await resolveProviderId("network", networkKey))) throw new ApiError(400, `Unknown network: ${req.params.network}`);
-    const rows = await listDataCatalog(networkKey);
+    const rows = await listDataCatalog(networkKey, { includeOffCatalog: false });
     res.json({
       plans: rows.filter((r) => r.active).map((r) => ({
         variationCode: r.variationCode, name: r.label, amount: r.sellingPrice,

@@ -155,7 +155,13 @@ export async function resolveDataPlanPrice(networkKey, planId) {
 // Maskawasub price and the stored (possibly admin-overridden) price side by
 // side, same as productPricing.js's listCatalog, so drift is visible rather
 // than silently overwritten.
-export async function listDataCatalog(networkKey) {
+//
+// Customer-facing callers pass { includeOffCatalog: false }: a stored row
+// Maskawasub no longer lists can't actually be bought (the provider rejects
+// it and the purchase is refunded), so customers should only ever see the
+// live list. The admin page keeps seeing those rows so nothing priced
+// silently disappears.
+export async function listDataCatalog(networkKey, { includeOffCatalog = true } = {}) {
   const networkId = await resolveProviderId("network", networkKey);
   const plans = await maskawasubDataPlans(networkId);
   const entries = plans.map((p) => ({ key: String(p.id), label: `${p.plan} (${p.plan_type})`, cost: parseFloat(p.TopUser_price) }));
@@ -170,7 +176,7 @@ export async function listDataCatalog(networkKey) {
       apiPrice: stored.apiPrice ?? stored.buyingPrice, active: stored.active,
     };
   });
-  rows.push(...(await listManualRows("data", networkKey, new Set(plans.map((p) => String(p.id))))));
+  if (includeOffCatalog) rows.push(...(await listManualRows("data", networkKey, new Set(plans.map((p) => String(p.id))))));
   return rows;
 }
 
