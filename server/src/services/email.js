@@ -179,9 +179,14 @@ async function send(to, subject, html) {
   if (!resend || !to) return;
   try {
     if (!(await withinDailyQuota())) return;
-    await resend.emails.send({ from: emailFrom, to, subject, html });
+    // The Resend SDK reports a rejected send in its return value rather than
+    // throwing (e.g. a recipient other than the account owner while no domain
+    // is verified), so check it — otherwise failures vanish silently.
+    const { error } = (await resend.emails.send({ from: emailFrom, to, subject, html })) || {};
+    if (error) throw new Error(error.message || JSON.stringify(error));
   } catch (err) {
     console.error("Email send failed:", err.message);
+    SystemLog.create({ level: "error", source: "email", message: `Send to ${to} failed (${subject}): ${err.message}` }).catch(() => {});
   }
 }
 
@@ -398,7 +403,7 @@ export function sendPurchaseFailureAlert(to, { provider, product, uid, reference
 // Sent by services/priceSync.js only when a sync actually changed something
 // (or held a price drop / hit an error) — never as an hourly "all fine".
 // Each section is capped so a first full re-price doesn't produce a wall.
-export function sendPriceSyncSummary(to, summary) {
+export function sendPriceSyncSummary(to, summary, { test = false } = {}) {
   const SECTIONS = [
     ["lossPrevented", "⚠️ Prices raised to stop a loss"],
     ["held", "Price drops waiting for your approval (Admin → Pricing Catalog)"],
@@ -421,7 +426,7 @@ export function sendPriceSyncSummary(to, summary) {
   const needsAction = summary.held?.length || summary.errors?.length;
   return send(
     to,
-    needsAction ? "FanFi — price sync needs your attention" : "FanFi — prices updated automatically",
+    `${test ? "[TEST] " : ""}${needsAction ? "FanFi — price sync needs your attention" : "FanFi — prices updated automatically"}`,
     shell({
       heading: "Automatic price sync",
       preheader: "FanFi checked Maskawasub and Setsub and updated your catalog.",

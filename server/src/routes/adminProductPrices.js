@@ -17,7 +17,7 @@ const router = Router();
 router.get("/auto-pricing", requireAdmin, async (req, res, next) => {
   try {
     const settings = await getSettings();
-    res.json({ autoPricing: settings.autoPricing });
+    res.json({ autoPricing: settings.autoPricing, status: settings.priceSyncStatus });
   } catch (err) {
     next(err);
   }

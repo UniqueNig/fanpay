@@ -16,6 +16,22 @@ const SUMMARY_LABELS = {
   errors: "Couldn't check",
 };
 
+// "Last checked 13:17 · everything matches" — proves the hourly job is alive
+// even when it had nothing to change. Older than ~2 hours means it stalled.
+function describeStatus(status) {
+  if (!status?.lastRunAt) return { text: "Not checked yet: the first automatic check runs at 17 minutes past the hour.", tone: "muted" };
+  const at = new Date(status.lastRunAt);
+  const sameDay = at.toDateString() === new Date().toDateString();
+  const when = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + (sameDay ? "" : ` on ${at.toLocaleDateString()}`);
+  const stale = Date.now() - at.getTime() > 2.5 * 60 * 60 * 1000;
+  if (status.errorCount) return { text: `Last checked ${when} · ${status.errorCount} problem${status.errorCount === 1 ? "" : "s"}: ${status.firstError}`, tone: "bad" };
+  if (stale) return { text: `Last checked ${when}, over 2 hours ago. The hourly check may have stopped.`, tone: "bad" };
+  return {
+    text: `Last checked ${when} · ${status.changes ? `${status.changes} update${status.changes === 1 ? "" : "s"} applied` : "everything matches"}`,
+    tone: "good",
+  };
+}
+
 // Same rounding as the server, for the live "N1,000 sells for" hint.
 const tidy = (n) => {
   const step = n < 1000 ? 5 : n < 10000 ? 10 : 50;
@@ -25,6 +41,7 @@ const tidy = (n) => {
 const AutoPricingPanel = ({ onSynced }) => {
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState(null);
+  const [status, setStatus] = useState(null);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(null); // "preview" | "sync" | null
   const [result, setResult] = useState(null);
@@ -32,11 +49,12 @@ const AutoPricingPanel = ({ onSynced }) => {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  useEffect(() => {
+  const loadConfig = () =>
     api.get("/admin/product-prices/auto-pricing")
-      .then((d) => setConfig(d.autoPricing))
+      .then((d) => { setConfig(d.autoPricing); setStatus(d.status); })
       .catch((err) => setError(err.message));
-  }, []);
+
+  useEffect(() => { loadConfig(); }, []);
 
   const update = (patch) => setConfig((c) => ({ ...c, ...patch }));
   const updateRule = (i, patch) => setConfig((c) => ({ ...c, rules: c.rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
@@ -63,7 +81,7 @@ const AutoPricingPanel = ({ onSynced }) => {
       if (d.skipped) setNotice(d.reason);
       else {
         setResult(d);
-        if (!dryRun) onSynced?.();
+        if (!dryRun) { onSynced?.(); loadConfig(); }
       }
     } catch (err) { setError(err.message); }
     setSyncing(null);
@@ -83,6 +101,14 @@ const AutoPricingPanel = ({ onSynced }) => {
                 ? "On: data and broadband follow your margin rules; prices are checked against Maskawasub and Setsub every hour."
                 : "Off: prices only change when you edit them."}
             </p>
+            {config?.enabled && (() => {
+              const s = describeStatus(status);
+              return (
+                <p className={`font-dm text-[11px] mt-0.5 ${s.tone === "good" ? "text-emerald-500" : s.tone === "bad" ? "text-amber-500" : "text-ink/35"}`}>
+                  {s.tone === "good" ? "● " : s.tone === "bad" ? "▲ " : ""}{s.text}
+                </p>
+              );
+            })()}
           </div>
         </div>
         {open ? <FiChevronUp className="text-ink/40 shrink-0" /> : <FiChevronDown className="text-ink/40 shrink-0" />}

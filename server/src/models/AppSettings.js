@@ -105,6 +105,17 @@ const appSettingsSchema = new mongoose.Schema(
         ],
       },
     },
+    // Outcome of the most recent real (non-preview) price sync, so the admin
+    // can see the hourly job is alive even when it changed nothing. Written
+    // by services/priceSync.js; kept outside autoPricing so saving rules
+    // never overwrites it.
+    priceSyncStatus: {
+      lastRunAt: { type: Date, default: null },
+      trigger: { type: String, default: "" },
+      changes: { type: Number, default: 0 },
+      errorCount: { type: Number, default: 0 },
+      firstError: { type: String, default: "" },
+    },
     welcomeBonus: {
       enabled: { type: Boolean, default: false },
       amount: { type: Number, default: 500 },

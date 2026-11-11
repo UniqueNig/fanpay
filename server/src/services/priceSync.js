@@ -1,5 +1,6 @@
 import { ProductPrice } from "../models/ProductPrice.js";
 import { SystemLog } from "../models/SystemLog.js";
+import { AppSettings } from "../models/AppSettings.js";
 import { getSettings } from "./settings.js";
 import { maskawasubDataPlans, MASKAWASUB_NETWORK } from "./maskawasub.js";
 import { setsubDataPlans, setsubAirtimeDiscounts, setsubUtilityDiscounts } from "./setsub.js";
@@ -254,6 +255,13 @@ export async function syncPrices({ dryRun = false, trigger = "schedule" } = {}) 
         const failed = err.writeErrors?.length ?? "some";
         summary.errors.push(`${failed} of ${writes.length} catalog updates failed: ${err.writeErrors?.[0]?.errmsg || err.message}`);
       }
+    }
+
+    if (!dryRun) {
+      // Heartbeat for the admin panel ("Last checked ... everything matches").
+      await AppSettings.updateOne({}, { $set: { priceSyncStatus: {
+        lastRunAt: now, trigger, changes: writes.length, errorCount: summary.errors.length, firstError: summary.errors[0] || "",
+      } } }).catch(() => {});
     }
 
     const changed = ["added", "removed", "reactivated", "costChanged", "repriced", "held", "lossPrevented", "errors"].some((k) => summary[k].length);
