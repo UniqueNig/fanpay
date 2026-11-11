@@ -394,3 +394,42 @@ export function sendPurchaseFailureAlert(to, { provider, product, uid, reference
     })
   );
 }
+
+// Sent by services/priceSync.js only when a sync actually changed something
+// (or held a price drop / hit an error) — never as an hourly "all fine".
+// Each section is capped so a first full re-price doesn't produce a wall.
+export function sendPriceSyncSummary(to, summary) {
+  const SECTIONS = [
+    ["lossPrevented", "⚠️ Prices raised to stop a loss"],
+    ["held", "Price drops waiting for your approval (Admin → Pricing Catalog)"],
+    ["added", "New plans added"],
+    ["removed", "Plans the provider removed (hidden from customers)"],
+    ["reactivated", "Plans back in the provider's list (shown again)"],
+    ["costChanged", "Provider cost changes applied"],
+    ["repriced", "Selling prices updated"],
+    ["errors", "Couldn't check (skipped this run)"],
+  ];
+  const CAP = 25;
+  const body = SECTIONS.filter(([key]) => summary[key]?.length)
+    .map(([key, title]) => {
+      const items = summary[key];
+      const shown = items.slice(0, CAP).map(escapeHtml);
+      if (items.length > CAP) shown.push(`…and ${items.length - CAP} more`);
+      return p(`<strong>${title}</strong> (${items.length})`) + ul(shown);
+    })
+    .join("");
+  const needsAction = summary.held?.length || summary.errors?.length;
+  return send(
+    to,
+    needsAction ? "FanFi — price sync needs your attention" : "FanFi — prices updated automatically",
+    shell({
+      heading: "Automatic price sync",
+      preheader: "FanFi checked Maskawasub and Setsub and updated your catalog.",
+      bodyHtml:
+        p("FanFi compared your catalog with Maskawasub's and Setsub's live prices:") +
+        body +
+        p("Margin rules and locked plans can be changed in Admin → Pricing Catalog.") +
+        p("— FanFi System"),
+    })
+  );
+}

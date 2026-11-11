@@ -2,6 +2,7 @@ import { ProductPrice } from "../models/ProductPrice.js";
 import { ApiError } from "../middleware/errorHandler.js";
 import { maskawasubUser, maskawasubDataPlans, resolveProviderId, MASKAWASUB_NETWORK } from "./maskawasub.js";
 import { setsubAirtimeDiscounts } from "./setsub.js";
+import { seedSellingPrice } from "./pricingRules.js";
 
 // Mirrors productPricing.js's job (authoritative, tamper-proof pricing for
 // purchase routes; a catalog view for the admin pricing page) but adapted to
@@ -35,7 +36,10 @@ async function backfillApiPrice(row) {
 async function getOrSyncPrice(category, serviceID, key, label, cost) {
   const existing = await ProductPrice.findOne({ serviceID, key });
   if (existing) return backfillApiPrice(existing);
-  return ProductPrice.create({ category, serviceID, key, label, buyingPrice: cost, sellingPrice: cost, apiPrice: cost });
+  // Data plans get their margin rule straight away (services/pricingRules.js);
+  // airtime is a % rate, not a plan, and still starts at cost.
+  const sellingPrice = category === "data" ? await seedSellingPrice(category, serviceID, label, cost) : cost;
+  return ProductPrice.create({ category, serviceID, key, label, buyingPrice: cost, sellingPrice, apiPrice: cost });
 }
 
 // Batched version of getOrSyncPrice, for seeding an entire network/cable
@@ -69,11 +73,12 @@ async function batchSyncPrices(category, serviceID, entries) {
 
   const missing = entries.filter((e) => !priced.has(e.key));
   if (missing.length > 0) {
+    const sellPrices = await Promise.all(missing.map((e) => seedSellingPrice(category, serviceID, e.label, e.cost)));
     await ProductPrice.bulkWrite(
-      missing.map((e) => ({
+      missing.map((e, i) => ({
         updateOne: {
           filter: { serviceID, key: e.key },
-          update: { $setOnInsert: { category, serviceID, key: e.key, label: e.label, buyingPrice: e.cost, sellingPrice: e.cost, apiPrice: e.cost } },
+          update: { $setOnInsert: { category, serviceID, key: e.key, label: e.label, buyingPrice: e.cost, sellingPrice: sellPrices[i], apiPrice: e.cost } },
           upsert: true,
         },
       })),
@@ -98,6 +103,7 @@ async function listManualRows(category, serviceID, seenKeys) {
     id: m._id, serviceID, variationCode: m.key, label: m.label, validity: null,
     liveMaskawasubPrice: null, buyingPrice: m.buyingPrice, sellingPrice: m.sellingPrice,
     apiPrice: m.apiPrice ?? m.buyingPrice, active: m.active,
+    priceLocked: !!m.priceLocked, pendingCost: m.pendingCost ?? null, manual: !!m.manual,
   }));
 }
 
@@ -174,6 +180,7 @@ export async function listDataCatalog(networkKey, { includeOffCatalog = true } =
       validity: p.month_validate, planType: p.plan_type, sizeLabel: p.plan,
       liveMaskawasubPrice: parseFloat(p.TopUser_price), buyingPrice: stored.buyingPrice, sellingPrice: stored.sellingPrice,
       apiPrice: stored.apiPrice ?? stored.buyingPrice, active: stored.active,
+      priceLocked: !!stored.priceLocked, pendingCost: stored.pendingCost ?? null,
     };
   });
   if (includeOffCatalog) rows.push(...(await listManualRows("data", networkKey, new Set(plans.map((p) => String(p.id))))));

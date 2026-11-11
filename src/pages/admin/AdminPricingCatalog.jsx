@@ -1,14 +1,30 @@
 import React, { useEffect, useState } from "react";
 import AdminLayout from "../../components/AdminLayout";
 import { api } from "../../api";
-import { FiAlertCircle, FiCheck, FiEyeOff, FiEye, FiPlusCircle } from "react-icons/fi";
+import { FiAlertCircle, FiCheck, FiEyeOff, FiEye, FiPlusCircle, FiLock, FiUnlock } from "react-icons/fi";
+import AutoPricingPanel from "../../components/AutoPricingPanel";
 
 const NETWORKS = ["mtn", "airtel", "glo", "9mobile"];
 const CABLE_PROVIDERS = ["DSTV", "GOtv", "StarTimes"];
 const TABS = ["Airtime", "Data", "Cable", "Electricity", "Exam Pins", "Broadband"];
 const BROADBAND_NETWORKS = ["mtn", "airtel", "glo", "9mobile"];
 
-const PlanTable = ({ rows, loading, onSave, onToggle }) => {
+// A provider cost drop the hourly sync held back (too big to trust, or any
+// cable/exam drop) — applied only when an admin approves it here.
+const PendingCost = ({ row, unit = "₦", onApprove }) =>
+  row.pendingCost == null ? null : (
+    <div className="mt-1.5 flex flex-wrap items-center gap-2 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5">
+      <span className="text-amber-500 font-dm text-[11px]">
+        Provider now charges {unit === "%" ? `${row.pendingCost}%` : `₦${row.pendingCost.toLocaleString()}`} (you have{" "}
+        {unit === "%" ? `${row.buyingPrice}%` : `₦${row.buyingPrice.toLocaleString()}`}). Confirm with the provider before approving.
+      </span>
+      <button type="button" onClick={() => onApprove(row)} className="text-[11px] font-dm font-semibold text-amber-500 border border-amber-500/40 rounded-md px-2 py-0.5 hover:bg-amber-500/15">
+        Approve new cost
+      </button>
+    </div>
+  );
+
+const PlanTable = ({ rows, loading, onSave, onToggle, onLock, onApprove }) => {
   if (loading) return <div className="card-flat p-8 text-center text-ink/35 font-dm text-sm">Loading...</div>;
   if (rows.length === 0) return <div className="card-flat p-8 text-center text-ink/35 font-dm text-sm">No plans found.</div>;
 
@@ -24,7 +40,9 @@ const PlanTable = ({ rows, loading, onSave, onToggle }) => {
                 : row.liveSetsubPrice != null
                 ? `Setsub price right now: ₦${row.liveSetsubPrice.toLocaleString()}`
                 : "Manually added — not in the live provider catalog"}
+              {row.priceLocked && <span className="text-amber-500"> · Price locked (auto-pricing won't change it)</span>}
             </p>
+            {onApprove && <PendingCost row={row} onApprove={onApprove} />}
           </div>
           <div className="flex gap-3 shrink-0 items-end">
             <div>
@@ -52,6 +70,13 @@ const PlanTable = ({ rows, loading, onSave, onToggle }) => {
                 {row.sellingPrice - row.buyingPrice >= 0 ? "+" : ""}₦{(row.sellingPrice - row.buyingPrice).toLocaleString()}
               </span>
             </div>
+            {onLock && (
+              <button type="button" onClick={() => onLock(row)}
+                className={`p-2.5 rounded-lg border ${row.priceLocked ? "text-amber-500 border-amber-500/30 bg-amber-500/10" : "text-ink/40 border-line hover:text-ink"}`}
+                title={row.priceLocked ? "Locked: auto-pricing leaves this price alone. Click to unlock." : "Lock this price so auto-pricing doesn't change it"}>
+                {row.priceLocked ? <FiLock size={14} /> : <FiUnlock size={14} />}
+              </button>
+            )}
             <button type="button" onClick={() => onToggle(row)}
               className={`p-2.5 rounded-lg border ${row.active ? "text-ink/50 border-line hover:text-red-400 hover:border-red-400/30" : "text-iris border-iris/30 bg-iris/10"}`}
               title={row.active ? "Hide from customers" : "Show to customers"}>
@@ -71,7 +96,7 @@ const PlanTable = ({ rows, loading, onSave, onToggle }) => {
 // plan currently in the group to the same `active` value in one request, so
 // an admin can still re-enable one specific plan afterward via its own
 // toggle without that being overwritten by anything group-level.
-const GroupedDataTable = ({ rows, loading, onSave, onToggle, onBulkToggled }) => {
+const GroupedDataTable = ({ rows, loading, onSave, onToggle, onBulkToggled, onLock, onApprove }) => {
   const [bulkBusy, setBulkBusy] = useState(null);
 
   if (loading) return <div className="card-flat p-8 text-center text-ink/35 font-dm text-sm">Loading...</div>;
@@ -106,7 +131,7 @@ const GroupedDataTable = ({ rows, loading, onSave, onToggle, onBulkToggled }) =>
                 {bulkBusy === type ? "..." : anyActive ? "Hide all" : "Show all"}
               </button>
             </div>
-            <PlanTable rows={groupRows} loading={false} onSave={onSave} onToggle={onToggle} />
+            <PlanTable rows={groupRows} loading={false} onSave={onSave} onToggle={onToggle} onLock={onLock} onApprove={onApprove} />
           </div>
         );
       })}
@@ -431,6 +456,8 @@ const AdminPricingCatalog = () => {
       const num = Number(value);
       if (Number.isNaN(num)) return;
       next = { ...row, [field]: num };
+      // Mirrors the server: a hand-set selling price on a rule-priced plan locks it.
+      if (field === "sellingPrice" && num !== row.sellingPrice && (category === "data" || category === "broadband")) next.priceLocked = true;
     }
     setter((rows) => rows.map((r) => (r.id === row.id ? next : r)));
     try {
@@ -453,6 +480,33 @@ const AdminPricingCatalog = () => {
     } catch (err) { setError(err.message); }
   };
 
+  // Editing a selling price locks the plan server-side; this toggles it.
+  const lockRow = (setter) => async (row) => {
+    const next = !row.priceLocked;
+    setter((rows) => rows.map((r) => (r.id === row.id ? { ...r, priceLocked: next } : r)));
+    try {
+      await api.post(`/admin/product-prices/${row.id}/lock`, { locked: next });
+      flashSaved();
+    } catch (err) { setError(err.message); }
+  };
+
+  const approveCost = (reload) => async (row) => {
+    try {
+      await api.post(`/admin/product-prices/${row.id}/approve-cost`, {});
+      flashSaved();
+      reload();
+    } catch (err) { setError(err.message); }
+  };
+
+  const reloadCurrentTab = () => {
+    if (tab === 0) loadAirtime();
+    if (tab === 1) loadData(dataNetwork);
+    if (tab === 2) loadCable(cableProvider);
+    if (tab === 3) loadElectricity();
+    if (tab === 4) loadExam();
+    if (tab === 5) loadBroadband(broadbandNetwork);
+  };
+
   const dataNetworkOptions = [...NETWORKS, ...extraDataNetworks];
   const cableProviderOptions = [...CABLE_PROVIDERS, ...extraCableProviders];
 
@@ -467,7 +521,9 @@ const AdminPricingCatalog = () => {
           {saved && <span className="flex items-center gap-1.5 text-iris font-dm text-xs shrink-0"><FiCheck size={13} /> Saved</span>}
         </div>
 
-        <div className="flex gap-2 mb-6">
+        <AutoPricingPanel onSynced={reloadCurrentTab} />
+
+        <div className="flex gap-2 mb-6 flex-wrap">
           {TABS.map((t, i) => (
             <button key={t} onClick={() => setTab(i)} className={`px-4 py-2 rounded-xl font-dm text-sm border transition-colors ${tab === i ? "bg-iris/15 text-iris border-iris/25" : "text-ink/50 border-line hover:text-ink"}`}>
               {t}
@@ -495,7 +551,7 @@ const AdminPricingCatalog = () => {
                 <div className="p-8 text-center text-ink/35 font-dm text-sm">Loading...</div>
               ) : (
                 airtimeRows.map((row, i) => (
-                  <div key={row.serviceID} className={`flex items-center gap-4 p-4 ${i < airtimeRows.length - 1 ? "border-b border-line" : ""}`}>
+                  <div key={row.serviceID} className={`flex flex-wrap items-center gap-4 p-4 ${i < airtimeRows.length - 1 ? "border-b border-line" : ""}`}>
                     <p className="text-ink font-dm text-sm font-medium w-20 uppercase shrink-0">{row.network}</p>
                     <div className="flex-1 grid grid-cols-3 gap-3">
                       <div>
@@ -517,6 +573,7 @@ const AdminPricingCatalog = () => {
                     <p className={`font-dm text-xs w-24 text-right shrink-0 ${row.sellingPrice - row.buyingPrice >= 0 ? "text-iris" : "text-red-400"}`}>
                       {(row.sellingPrice - row.buyingPrice).toFixed(1)}% margin
                     </p>
+                    {row.pendingCost != null && <div className="basis-full"><PendingCost row={row} unit="%" onApprove={approveCost(loadAirtime)} /></div>}
                   </div>
                 ))
               )}
@@ -540,6 +597,8 @@ const AdminPricingCatalog = () => {
               loading={dataLoading}
               onSave={savePlanRow("data", setDataRows)}
               onToggle={toggleRow(setDataRows)}
+              onLock={lockRow(setDataRows)}
+              onApprove={approveCost(() => loadData(dataNetwork))}
               onBulkToggled={(ids, active) => {
                 setDataRows((rows) => rows.map((r) => (ids.includes(r.id) ? { ...r, active } : r)));
                 flashSaved();
@@ -559,7 +618,7 @@ const AdminPricingCatalog = () => {
               ))}
             </div>
             <AddPlanForm category="cable" serviceID={cableServiceID || cableProvider} onAdded={() => loadCable(cableProvider)} />
-            <PlanTable rows={cableRows} loading={cableLoading} onSave={savePlanRow("cable", setCableRows)} onToggle={toggleRow(setCableRows)} />
+            <PlanTable rows={cableRows} loading={cableLoading} onSave={savePlanRow("cable", setCableRows)} onToggle={toggleRow(setCableRows)} onApprove={approveCost(() => loadCable(cableProvider))} />
           </>
         )}
 
@@ -575,7 +634,7 @@ const AdminPricingCatalog = () => {
               {electricityLoading || !electricityRate ? (
                 <div className="p-8 text-center text-ink/35 font-dm text-sm">Loading...</div>
               ) : (
-                <div className="flex items-center gap-4 p-4">
+                <div className="flex flex-wrap items-center gap-4 p-4">
                   <p className="text-ink font-dm text-sm font-medium w-24 shrink-0">Electricity</p>
                   <div className="flex-1 grid grid-cols-3 gap-3">
                     <div>
@@ -597,6 +656,7 @@ const AdminPricingCatalog = () => {
                   <p className={`font-dm text-xs w-24 text-right shrink-0 ${electricityRate.sellingPrice - electricityRate.buyingPrice >= 0 ? "text-iris" : "text-red-400"}`}>
                     {(electricityRate.sellingPrice - electricityRate.buyingPrice).toFixed(1)}% margin
                   </p>
+                  {electricityRate.pendingCost != null && <div className="basis-full"><PendingCost row={electricityRate} unit="%" onApprove={approveCost(loadElectricity)} /></div>}
                 </div>
               )}
             </div>
@@ -615,7 +675,7 @@ const AdminPricingCatalog = () => {
               visible in sandbox. Nothing to fix on FanFi's side; this will start working the moment Setsub
               enables it, with no code change needed.
             </p>
-            <PlanTable rows={examRows} loading={examLoading} onSave={savePlanRow("exam", setExamRows)} onToggle={toggleRow(setExamRows)} />
+            <PlanTable rows={examRows} loading={examLoading} onSave={savePlanRow("exam", setExamRows)} onToggle={toggleRow(setExamRows)} onApprove={approveCost(loadExam)} />
           </>
         )}
 
@@ -636,7 +696,7 @@ const AdminPricingCatalog = () => {
                 </button>
               ))}
             </div>
-            <PlanTable rows={broadbandRows} loading={broadbandLoading} onSave={savePlanRow("broadband", setBroadbandRows)} onToggle={toggleRow(setBroadbandRows)} />
+            <PlanTable rows={broadbandRows} loading={broadbandLoading} onSave={savePlanRow("broadband", setBroadbandRows)} onToggle={toggleRow(setBroadbandRows)} onLock={lockRow(setBroadbandRows)} onApprove={approveCost(() => loadBroadband(broadbandNetwork))} />
           </>
         )}
       </div>

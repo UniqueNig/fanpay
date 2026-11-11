@@ -29,6 +29,20 @@ const productPriceSchema = new mongoose.Schema(
     // at purchase time when false — lets an admin pull a specific plan
     // without losing its pricing history.
     active: { type: Boolean, default: true },
+    // --- Auto-pricing (services/autoPricing.js, jobs/syncPrices.js) ---
+    // Admin set this plan's price by hand: the hourly sync updates its cost
+    // but leaves sellingPrice alone, unless that would mean selling at a loss.
+    priceLocked: { type: Boolean, default: false },
+    // A provider cost drop too large to trust automatically (or any cable /
+    // exam drop), waiting for an admin to approve it from the Pricing Catalog.
+    pendingCost: { type: Number, default: null },
+    // Hidden by the sync because the provider stopped listing it — brought
+    // back automatically if it reappears. Admin-hidden plans stay hidden.
+    autoDeactivated: { type: Boolean, default: false },
+    // Added by hand from the admin page, so the sync never hides it for
+    // being missing from the provider's live list.
+    manual: { type: Boolean, default: false },
+    lastSyncedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

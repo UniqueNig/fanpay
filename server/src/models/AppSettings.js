@@ -74,6 +74,37 @@ const appSettingsSchema = new mongoose.Schema(
     // KYC + funded past minFunding + made a real purchase — see
     // services/growthEngine.js. Off by default; an admin opts in once
     // amounts are set deliberately, not accidentally live at zero.
+    // Rule-based pricing for data + broadband, kept in step with the
+    // providers by jobs/syncPrices.js (see services/autoPricing.js).
+    // sellingPrice = cost + percent, at least minProfit naira, rounded to a
+    // tidy number. Rules match most-specific first: exact network+planType,
+    // then any network with that planType, then the category's "*" rule.
+    // Cost drops bigger than holdDropPercent wait for an admin to approve
+    // them instead of applying automatically.
+    autoPricing: {
+      enabled: { type: Boolean, default: true },
+      minProfit: { type: Number, default: 10 },
+      holdDropPercent: { type: Number, default: 30 },
+      rules: {
+        type: [
+          {
+            _id: false,
+            category: { type: String, enum: ["data", "broadband"], required: true },
+            network: { type: String, default: "*" },
+            planType: { type: String, default: "*" },
+            percent: { type: Number, required: true, min: 0 },
+          },
+        ],
+        default: () => [
+          { category: "data", network: "*", planType: "SME", percent: 7 },
+          { category: "data", network: "*", planType: "CORPORATE GIFTING", percent: 7 },
+          { category: "data", network: "*", planType: "GIFTING", percent: 6 },
+          { category: "data", network: "*", planType: "DATA AWOOF", percent: 6 },
+          { category: "data", network: "*", planType: "*", percent: 6 },
+          { category: "broadband", network: "*", planType: "*", percent: 2.5 },
+        ],
+      },
+    },
     welcomeBonus: {
       enabled: { type: Boolean, default: false },
       amount: { type: Number, default: 500 },

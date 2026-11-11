@@ -9,6 +9,7 @@ import { startVtuReconciliation } from "./jobs/reconcileVtu.js";
 import { startBonusMaturationSweep } from "./jobs/maturedBonuses.js";
 import { startProviderBalanceReconciliation } from "./jobs/reconcileProviderBalance.js";
 import { startWebhookDelivery } from "./jobs/deliverWebhooks.js";
+import { startPriceSync } from "./jobs/syncPrices.js";
 import { startChatAiListener } from "./services/chatListener.js";
 
 // Safety net, not the primary error-handling path — every request-cycle
@@ -179,5 +180,6 @@ startVtuReconciliation();
 startBonusMaturationSweep();
 startProviderBalanceReconciliation();
 startWebhookDelivery();
+startPriceSync();
 startChatAiListener();
 app.listen(env.port, () => console.log(`FanFi API listening on port ${env.port}`));

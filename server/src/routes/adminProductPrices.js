@@ -7,8 +7,89 @@ import { resolveProviderId, listExtraProviders, MASKAWASUB_NETWORK } from "../se
 import { listDataCatalog, getAirtimeRate } from "../services/maskawasubPricing.js";
 import { resolveSetsubProviderId } from "../services/setsub.js";
 import { listSetsubCatalog, getElectricityRate, listSetsubBroadbandCatalog } from "../services/setsubPricing.js";
+import { getSettings } from "../services/settings.js";
+import { syncPrices, approvePendingCost } from "../services/priceSync.js";
 
 const router = Router();
+
+// ---- Auto-pricing (services/pricingRules.js, services/priceSync.js) ----
+
+router.get("/auto-pricing", requireAdmin, async (req, res, next) => {
+  try {
+    const settings = await getSettings();
+    res.json({ autoPricing: settings.autoPricing });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch(
+  "/auto-pricing",
+  requireAdmin,
+  [
+    body("enabled").isBoolean(),
+    body("minProfit").isFloat({ min: 0, max: 100000 }),
+    body("holdDropPercent").isFloat({ min: 1, max: 100 }),
+    body("rules").isArray({ min: 1, max: 100 }),
+    body("rules.*.category").isIn(["data", "broadband"]),
+    body("rules.*.network").isString().trim().notEmpty(),
+    body("rules.*.planType").isString().trim().notEmpty(),
+    body("rules.*.percent").isFloat({ min: 0, max: 100 }).withMessage("Each margin must be between 0% and 100%."),
+  ],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    try {
+      const { enabled, minProfit, holdDropPercent, rules } = req.body;
+      const settings = await getSettings();
+      settings.autoPricing = {
+        enabled, minProfit, holdDropPercent,
+        rules: rules.map((r) => ({
+          category: r.category,
+          network: r.network.trim().toLowerCase() === "*" ? "*" : r.network.trim().toLowerCase(),
+          planType: r.planType.trim().toUpperCase(),
+          percent: Number(r.percent),
+        })),
+      };
+      await settings.save();
+      res.json({ success: true, autoPricing: settings.autoPricing });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Runs the same sync as the hourly job; dryRun previews without saving.
+router.post("/sync", requireAdmin, [body("dryRun").optional().isBoolean()], async (req, res, next) => {
+  try {
+    const result = await syncPrices({ dryRun: !!req.body.dryRun, trigger: `admin ${req.uid}` });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/:id/lock", requireAdmin, [body("locked").isBoolean()], async (req, res, next) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+  try {
+    const row = await ProductPrice.findByIdAndUpdate(req.params.id, { priceLocked: req.body.locked }, { new: true });
+    if (!row) throw new ApiError(404, "Plan not found.");
+    res.json({ success: true, priceLocked: row.priceLocked });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/:id/approve-cost", requireAdmin, async (req, res, next) => {
+  try {
+    const row = await approvePendingCost(req.params.id);
+    if (!row) throw new ApiError(404, "No pending price change for this plan.");
+    res.json({ success: true, row });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get("/airtime", requireAdmin, async (req, res, next) => {
   try {
@@ -17,7 +98,12 @@ router.get("/airtime", requireAdmin, async (req, res, next) => {
     const rows = await Promise.all(
       networks.map(async (network) => {
         const rate = await getAirtimeRate(network);
-        return { network, serviceID: network, buyingPrice: rate.buyingPrice, sellingPrice: rate.sellingPrice, apiPrice: rate.apiPrice };
+        // id + pendingCost so a held rate change can be approved from the page.
+        const stored = await ProductPrice.findOne({ category: "airtime", serviceID: network, key: network }).select("_id pendingCost").lean();
+        return {
+          network, serviceID: network, buyingPrice: rate.buyingPrice, sellingPrice: rate.sellingPrice, apiPrice: rate.apiPrice,
+          id: stored?._id, pendingCost: stored?.pendingCost ?? null,
+        };
       })
     );
     res.json({ rows });
@@ -58,7 +144,7 @@ router.get("/cable/:provider", requireAdmin, async (req, res, next) => {
 router.get("/electricity", requireAdmin, async (req, res, next) => {
   try {
     const rate = await getElectricityRate();
-    res.json({ row: { buyingPrice: rate.buyingPrice, sellingPrice: rate.sellingPrice, apiPrice: rate.apiPrice } });
+    res.json({ row: { id: rate._id, buyingPrice: rate.buyingPrice, sellingPrice: rate.sellingPrice, apiPrice: rate.apiPrice, pendingCost: rate.pendingCost ?? null } });
   } catch (err) {
     next(err);
   }
@@ -115,9 +201,16 @@ router.post(
       // "changing the id" would just create a second row instead of
       // renaming the existing one.
       if (id) {
+        // A hand-set selling price on a rule-priced plan locks it, so the
+        // hourly sync doesn't overwrite the admin's choice an hour later.
+        const before = await ProductPrice.findById(id).select("sellingPrice").lean();
+        const lock =
+          (category === "data" || category === "broadband") && before && Math.abs(before.sellingPrice - sellingPrice) > 0.009
+            ? { priceLocked: true }
+            : {};
         const row = await ProductPrice.findByIdAndUpdate(
           id,
-          { category, serviceID, key, label: label || "", buyingPrice, sellingPrice, apiPrice },
+          { category, serviceID, key, label: label || "", buyingPrice, sellingPrice, apiPrice, ...lock },
           { new: true }
         );
         if (!row) throw new ApiError(404, "Plan not found.");
@@ -130,7 +223,11 @@ router.post(
       // (and therefore an _id) exists yet.
       const row = await ProductPrice.findOneAndUpdate(
         { serviceID, key },
-        { category, serviceID, key, label: label || "", buyingPrice, sellingPrice, apiPrice },
+        {
+          $set: { category, serviceID, key, label: label || "", buyingPrice, sellingPrice, apiPrice },
+          // Hand-added plans are never auto-hidden for missing from the provider list.
+          $setOnInsert: { manual: true },
+        },
         { new: true, upsert: true }
       );
       res.json({ success: true, row });

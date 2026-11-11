@@ -1,6 +1,7 @@
 import { ProductPrice } from "../models/ProductPrice.js";
 import { ApiError } from "../middleware/errorHandler.js";
 import { setsubCablePrices, setsubWaecPackages, setsubJambPackages, setsubUtilityDiscounts, setsubDataPlans } from "./setsub.js";
+import { seedSellingPrice } from "./pricingRules.js";
 
 // Cable/exam (WAEC/JAMB) equivalent of services/productPricing.js, which was
 // built entirely around VTpass's live-variations model — same job
@@ -56,7 +57,10 @@ export const CABLE_MARKUP = 20;
 async function getOrSyncPlanPrice(category, serviceID, variationCode, label, liveAmount) {
   const existing = await ProductPrice.findOne({ serviceID, key: variationCode });
   if (existing) return backfillApiPrice(existing);
-  const sellingPrice = category === "cable" ? liveAmount + CABLE_MARKUP : liveAmount;
+  const sellingPrice =
+    category === "cable" ? liveAmount + CABLE_MARKUP
+    : category === "broadband" ? await seedSellingPrice(category, serviceID, label, liveAmount)
+    : liveAmount;
   const cleanLabel = category === "cable" ? stripPriceFromLabel(label) : label;
   return ProductPrice.create({
     category, serviceID, key: variationCode, label: cleanLabel,
@@ -64,7 +68,7 @@ async function getOrSyncPlanPrice(category, serviceID, variationCode, label, liv
   });
 }
 
-async function fetchLiveVariations(category, serviceID) {
+export async function fetchLiveVariations(category, serviceID) {
   if (category === "cable") return setsubCablePrices(serviceID);
   if (category === "exam") return serviceID === "waec" ? setsubWaecPackages() : setsubJambPackages();
   throw new Error(`Unknown Setsub pricing category: ${category}`);
@@ -116,6 +120,8 @@ export async function listSetsubCatalog(category, serviceID) {
       sellingPrice: stored.sellingPrice,
       apiPrice: stored.apiPrice ?? stored.buyingPrice,
       active: stored.active,
+      priceLocked: !!stored.priceLocked,
+      pendingCost: stored.pendingCost ?? null,
     });
   }
   return rows;
@@ -182,7 +188,7 @@ export async function getElectricityRate() {
 // some plans (2 of Airtel's 6 real ones) have a lower developer_price (the
 // actual reseller/API-client cost), which `price` alone would have
 // overpriced FanFi's own cost basis on.
-async function fetchBroadbandVariations(network) {
+export async function fetchBroadbandVariations(network) {
   const allPlans = await setsubDataPlans();
   return (allPlans[network] || [])
     .filter((p) =>
@@ -210,6 +216,8 @@ export async function listSetsubBroadbandCatalog(network) {
       sellingPrice: stored.sellingPrice,
       apiPrice: stored.apiPrice ?? stored.buyingPrice,
       active: stored.active,
+      priceLocked: !!stored.priceLocked,
+      pendingCost: stored.pendingCost ?? null,
     });
   }
   return rows;
