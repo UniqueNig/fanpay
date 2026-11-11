@@ -47,7 +47,7 @@ async function reconcileRulePlans({ category, serviceID, live, autoPricing, now,
       const sellingPrice = rule?.price ?? plan.cost;
       writes.push({ updateOne: { filter: { serviceID, key: plan.key }, upsert: true, update: { $setOnInsert: {
         category, serviceID, key: plan.key, label: plan.label, buyingPrice: plan.cost, sellingPrice, apiPrice: plan.cost,
-        active: true, lastSyncedAt: now, createdAt: now, updatedAt: now,
+        active: true, lastSyncedAt: now,
       } } } });
       summary.added.push(`${name}: ${plan.label} - cost ${naira(plan.cost)}, sells ${naira(sellingPrice)}`);
       continue;
@@ -120,7 +120,7 @@ async function reconcileGuardPlans({ category, serviceID, live, autoPricing, now
       const sellingPrice = safePrice(plan.cost);
       writes.push({ updateOne: { filter: { serviceID, key: plan.key }, upsert: true, update: { $setOnInsert: {
         category, serviceID, key: plan.key, label, buyingPrice: plan.cost, sellingPrice, apiPrice: plan.cost,
-        active: true, lastSyncedAt: now, createdAt: now, updatedAt: now,
+        active: true, lastSyncedAt: now,
       } } } });
       summary.added.push(`${name}: ${label} - cost ${naira(plan.cost)}, sells ${naira(sellingPrice)}`);
       continue;
@@ -245,7 +245,16 @@ export async function syncPrices({ dryRun = false, trigger = "schedule" } = {}) 
       if (elec) await reconcileRate({ category: "electricity", serviceID: "electricity", livePct: 100 - parseFloat(elec.discount), now, summary, writes });
     });
 
-    if (!dryRun && writes.length) await ProductPrice.bulkWrite(writes, { ordered: false });
+    if (!dryRun && writes.length) {
+      // ordered:false applies every write it can; a failing one is reported
+      // in the summary instead of aborting the run (and its log + email).
+      try {
+        await ProductPrice.bulkWrite(writes, { ordered: false });
+      } catch (err) {
+        const failed = err.writeErrors?.length ?? "some";
+        summary.errors.push(`${failed} of ${writes.length} catalog updates failed: ${err.writeErrors?.[0]?.errmsg || err.message}`);
+      }
+    }
 
     const changed = ["added", "removed", "reactivated", "costChanged", "repriced", "held", "lossPrevented", "errors"].some((k) => summary[k].length);
     if (!dryRun && changed) {
