@@ -220,7 +220,7 @@ const AdminFinance = () => {
               <p className="text-ink/35 font-dm text-sm">Checking provider balances...</p>
             ) : (
               <>
-                <div className="grid sm:grid-cols-3 gap-4 mb-4">
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
                   <div className="bg-surface border border-line rounded-xl p-4">
                     <p className="text-ink/35 font-dm text-[11px] uppercase mb-1">Maskawasub Balance</p>
                     <p className="text-ink font-syne font-bold text-lg">{wallet.maskawasub ? formatNaira(wallet.maskawasub.balance) : "—"}</p>
@@ -234,6 +234,11 @@ const AdminFinance = () => {
                     {wallet.paystack ? wallet.paystack.map((b) => (
                       <p key={b.currency} className="text-ink font-syne font-bold text-lg">{b.currency} {b.balance.toLocaleString()}</p>
                     )) : <p className="text-ink font-syne font-bold text-lg">—</p>}
+                  </div>
+                  <div className="bg-surface border border-line rounded-xl p-4">
+                    <p className="text-ink/35 font-dm text-[11px] uppercase mb-1">TopUpHubb Balance (Betting)</p>
+                    <p className="text-ink font-syne font-bold text-lg">{wallet.topuphubb ? formatNaira(wallet.topuphubb.balance) : "—"}</p>
+                    {wallet.topuphubb?.plan && <p className="text-ink/35 font-dm text-[11px] mt-1">API plan: {wallet.topuphubb.plan}</p>}
                   </div>
                 </div>
                 {wallet.errors?.length > 0 && (

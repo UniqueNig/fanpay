@@ -104,3 +104,18 @@ export async function topuphubbBuyBetting({ company, userId, amount, requestId }
   }
   return res.data; // { status, message, amount, order_id, reference, wallet_balance, ... }
 }
+
+// Admin Finance > API Wallet. Also shows the account's API plan, since
+// TopUpHubb's docs say API access needs a paid plan to be activated.
+export async function topuphubbBalance() {
+  assertConfigured();
+  try {
+    const res = await axios.get(env.topuphubbBaseUrl, { params: { endpoint: "account" }, headers: headers(), timeout: 20000 });
+    if (res.data?.status !== "success") throw new Error(messageOf(res.data));
+    return { balance: Number(res.data.wallet_balance) || 0, plan: res.data.api_plan || null };
+  } catch (err) {
+    const e = new ApiError(502, "Couldn't fetch the TopUpHubb balance.");
+    e.publicMessage = err.response ? `HTTP ${err.response.status}: ${messageOf(err.response.data)}` : err.message;
+    throw e;
+  }
+}

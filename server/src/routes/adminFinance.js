@@ -5,6 +5,8 @@ import { Transaction } from "../models/Transaction.js";
 import { Expense } from "../models/Expense.js";
 import { maskawasubBalance } from "../services/maskawasub.js";
 import { setsubBalance } from "../services/setsub.js";
+import { topuphubbBalance } from "../services/topuphubb.js";
+import { env } from "../config/env.js";
 import { getPaystackBalance } from "../services/paystack.js";
 
 // Mounted at the same /api/admin base as routes/admin.js — three separate
@@ -154,6 +156,7 @@ router.get("/api-wallet", requireAdmin, async (req, res, next) => {
   let maskawasub = null;
   let setsub = null;
   let paystack = null;
+  let topuphubb = null;
 
   try {
     maskawasub = await maskawasubBalance();
@@ -173,7 +176,16 @@ router.get("/api-wallet", requireAdmin, async (req, res, next) => {
     errors.push(`Paystack: ${err.publicMessage || err.message}`);
   }
 
-  res.json({ maskawasub, setsub, paystack, errors });
+  // Only once a key is configured — betting is optional, so no key isn't an error.
+  if (env.topuphubbApiKey) {
+    try {
+      topuphubb = await topuphubbBalance();
+    } catch (err) {
+      errors.push(`TopUpHubb: ${err.publicMessage || err.message}`);
+    }
+  }
+
+  res.json({ maskawasub, setsub, paystack, topuphubb, errors });
 });
 
 export default router;
