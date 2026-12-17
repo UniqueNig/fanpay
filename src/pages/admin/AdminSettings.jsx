@@ -52,6 +52,7 @@ const AdminSettings = () => {
   };
 
   const services = settings?.servicesEnabled || {};
+  const appFeatures = settings?.appFeatures || {};
   const pricing = settings?.pricing || {};
   const general = settings?.general || {};
   const kyc = settings?.kyc || {};
@@ -164,6 +165,16 @@ const AdminSettings = () => {
                 <Toggle on={val} onClick={() => save({ servicesEnabled: { ...services, [key]: !val } })} />
               </div>
             ))}
+            <div className="border-t border-line pt-4 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-ink font-dm text-sm">Show Betting in the Android app</p>
+                <p className="text-ink/35 font-dm text-xs mt-0.5">
+                  Off keeps Betting website-only. Google Play restricts apps that move money into gambling accounts,
+                  so check its policy before turning this on.
+                </p>
+              </div>
+              <Toggle on={!!appFeatures.betting} onClick={() => save({ appFeatures: { ...appFeatures, betting: !appFeatures.betting } })} />
+            </div>
           </div>
         ) : tab === 2 ? (
           <div className="card-flat p-6 flex flex-col gap-5">
@@ -179,6 +190,10 @@ const AdminSettings = () => {
               <div>
                 <label className="text-ink/60 font-dm text-xs mb-1.5 block">Paystack Deposit Fee (%)</label>
                 <input type="number" step="0.1" className="input-field-light" defaultValue={pricing.paystackDepositFeePercent} onBlur={(e) => save({ pricing: { ...pricing, paystackDepositFeePercent: Number(e.target.value) } })} />
+              </div>
+              <div>
+                <label className="text-ink/60 font-dm text-xs mb-1.5 block">Betting Top-up Fee (flat ₦)</label>
+                <input type="number" min="0" className="input-field-light" defaultValue={pricing.bettingFeeFlat ?? 0} onBlur={(e) => save({ pricing: { ...pricing, bettingFeeFlat: Math.max(0, Number(e.target.value) || 0) } })} />
               </div>
               <div>
                 <label className="text-ink/60 font-dm text-xs mb-1.5 block">Aspfiy Deposit Fee (%)</label>

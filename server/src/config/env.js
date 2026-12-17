@@ -56,6 +56,11 @@ export const env = {
   // see services/setsub.js for the token-caching login flow. Not in
   // `required` above — same reasoning as the other VTU providers, the server
   // should still boot before these are configured.
+  // TopUpHubb — betting wallet funding (services/topuphubb.js). Not required
+  // at boot, same as the other VTU providers: the Betting page just reports
+  // the service unavailable until TOPUPHUBB_API_KEY is set.
+  topuphubbApiKey: process.env.TOPUPHUBB_API_KEY,
+  topuphubbBaseUrl: process.env.TOPUPHUBB_BASE_URL || "https://www.topuphubb.com/api/v1",
   setsubBaseUrl: process.env.SETSUB_BASE_URL || "https://sandbox.setsub.com/api/v1",
   setsubEmail: process.env.SETSUB_EMAIL,
   setsubPassword: process.env.SETSUB_PASSWORD,

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { env } from "../config/env.js";
 import { body, validationResult } from "express-validator";
 import { requireAuth } from "../middleware/auth.js";
 import { ApiError } from "../middleware/errorHandler.js";
@@ -20,6 +21,7 @@ import { getAirtimeRate, resolveDataPlanPrice, listDataCatalog } from "../servic
 import { resolveEffectivePrice } from "../services/developerPricing.js";
 import { safeCheckAndUnlock } from "../services/growthEngine.js";
 import { reportPurchaseFailure } from "../services/purchaseAlerts.js";
+import { BETTING_COMPANIES, BETTING_MIN_AMOUNT, isBettingCompany, topuphubbValidateBetting, topuphubbBuyBetting } from "../services/topuphubb.js";
 import { reconcileOneVtuTransaction } from "../jobs/reconcileVtu.js";
 import { User } from "../models/User.js";
 import { Transaction } from "../models/Transaction.js";
@@ -173,6 +175,15 @@ async function debitThenPurchase(uid, amount, ref, title, category, meta, purcha
     return result;
   } catch (err) {
     if (provider === "setsub" && (await setsubMayHaveReceived(ref))) return null;
+    // A provider with no status lookup (TopUpHubb) that may have processed it
+    // anyway: keep the debit, flag it for an admin to confirm or refund by hand.
+    if (err.mayHaveReceived) {
+      reportPurchaseFailure({
+        provider, product: title, uid, reference: ref,
+        rawMessage: `UNCONFIRMED, not refunded. Check the provider dashboard, then resolve it in Admin > VTU Transactions. Detail: ${err.publicMessage || err.message}`,
+      });
+      return null;
+    }
 
     await creditWallet(uid, amount, ref + "_refund", `Refund: failed ${title}`, "↩️", {
       reason: "vtu_purchase_failed",
@@ -779,6 +790,98 @@ router.post(
       res.json({
         success: true, status: "processing", requestId, reference: ref, amountCharged: chargeAmount,
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// ---- Betting wallet funding (TopUpHubb) ----
+// Website-first: the Android app hides it unless AppSettings.appFeatures.betting
+// is switched on (Google Play restricts gambling-related money movement).
+
+router.get("/betting/options", requireAuth, async (req, res, next) => {
+  try {
+    const settings = await getSettings();
+    res.json({
+      companies: BETTING_COMPANIES,
+      minAmount: BETTING_MIN_AMOUNT,
+      fee: settings.pricing?.bettingFeeFlat || 0,
+      // Off until TOPUPHUBB_API_KEY is set, so customers never fill in a form that can't go through.
+      enabled: settings.servicesEnabled?.betting !== false && !!env.topuphubbApiKey,
+      showInApp: !!settings.appFeatures?.betting,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/verify-betting/:company/:userId", requireAuth, async (req, res, next) => {
+  try {
+    const company = req.params.company.toUpperCase();
+    if (!isBettingCompany(company)) throw new ApiError(400, "Unknown betting company.");
+    const userId = req.params.userId.trim();
+    if (!/^[A-Za-z0-9_-]{3,40}$/.test(userId)) throw new ApiError(400, "Enter a valid betting user ID.");
+    res.json(await topuphubbValidateBetting({ company, userId }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  "/betting",
+  requireAuth,
+  [
+    body("company").isString().trim().notEmpty(),
+    body("userId").isString().trim().matches(/^[A-Za-z0-9_-]{3,40}$/).withMessage("Enter a valid betting user ID."),
+    body("amount").isInt({ min: BETTING_MIN_AMOUNT, max: 500000 }).withMessage(`Amount must be a whole number from ₦${BETTING_MIN_AMOUNT}.`),
+    PIN_RULE,
+  ],
+  async (req, res, next) => {
+    if (!checkValidation(req, res)) return;
+    try {
+      const company = req.body.company.toUpperCase();
+      const userId = req.body.userId.trim();
+      const amount = Number(req.body.amount);
+      const { pin } = req.body;
+      if (!isBettingCompany(company)) throw new ApiError(400, "Unknown betting company.");
+
+      const settings = await getSettings();
+      assertNotMaintenance(settings);
+      assertServiceEnabled(settings, "betting");
+
+      // The betting account receives exactly `amount`; any admin-set fee is on top.
+      const fee = settings.pricing?.bettingFeeFlat || 0;
+      const chargeAmount = amount + fee;
+      await requireBalanceAndPin(req.uid, chargeAmount, pin, settings);
+
+      // Re-validate server-side so a stale or mistyped ID never gets funded.
+      const { customerName } = await topuphubbValidateBetting({ company, userId });
+
+      const requestId = Date.now().toString();
+      const ref = "BET-" + requestId;
+      const companyName = BETTING_COMPANIES.find((c) => c.code === company)?.name || company;
+      const title = `${companyName} Wallet – ${userId}`;
+
+      const result = await debitThenPurchase(
+        req.uid,
+        chargeAmount,
+        ref,
+        title,
+        "🏆",
+        { company, bettingUserId: userId, accountName: customerName, amount, fee, buyingPrice: amount, sellingPrice: chargeAmount },
+        () => topuphubbBuyBetting({ company, userId, amount, requestId: ref }),
+        "topuphubb"
+      );
+
+      // null = TopUpHubb's answer never arrived; held for an admin to resolve.
+      const status = result ? "successful" : "processing";
+      await Transaction.updateOne(
+        { reference: ref },
+        { $set: { "meta.deliveryStatus": status, ...(result?.order_id ? { "meta.providerOrderId": result.order_id } : {}) } }
+      );
+
+      res.json({ success: true, status, requestId, reference: ref, amountCharged: chargeAmount, accountName: customerName });
     } catch (err) {
       next(err);
     }

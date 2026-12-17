@@ -6,7 +6,7 @@ import { api } from "../../api";
 import { formatNaira, formatDate, formatTime } from "../../utils/helpers";
 import {
   FiAlertCircle, FiWifi, FiSmartphone, FiZap, FiTv, FiRefreshCw,
-  FiClock, FiCheckCircle, FiXCircle, FiRotateCcw, FiLoader, FiBookOpen, FiRadio,
+  FiClock, FiCheckCircle, FiXCircle, FiRotateCcw, FiLoader, FiBookOpen, FiRadio, FiAward,
 } from "react-icons/fi";
 
 const STATUS_TABS = [
@@ -25,6 +25,7 @@ const TYPE_TABS = [
   { value: "bill", label: "Bills", icon: FiZap },
   { value: "exam", label: "Exam Pins", icon: FiBookOpen },
   { value: "broadband", label: "Broadband", icon: FiRadio },
+  { value: "betting", label: "Betting", icon: FiAward },
 ];
 
 const STATUS_META = {
@@ -35,7 +36,7 @@ const STATUS_META = {
   reversed: { color: "text-orange-400 bg-orange-500/10 border-orange-500/25", icon: FiRotateCcw, label: "Reversed" },
 };
 
-const TYPE_ICON = { data: FiWifi, airtime: FiSmartphone, bill: FiZap, exam: FiBookOpen, broadband: FiRadio };
+const TYPE_ICON = { data: FiWifi, airtime: FiSmartphone, bill: FiZap, exam: FiBookOpen, broadband: FiRadio, betting: FiAward };
 
 const StatusBadge = ({ status }) => {
   const meta = STATUS_META[status] || STATUS_META.initiated;
@@ -57,6 +58,7 @@ const AdminVtuTransactions = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [requeryingId, setRequeryingId] = useState(null);
+  const [resolvingId, setResolvingId] = useState(null);
 
   const load = async (useCursor = null, opts = {}) => {
     setLoading(true);
@@ -99,12 +101,30 @@ const AdminVtuTransactions = () => {
     setRequeryingId(null);
   };
 
+  // Betting top-ups TopUpHubb never confirmed: check the order in the
+  // TopUpHubb dashboard first, then record what actually happened.
+  const resolveBetting = async (r, action) => {
+    const ok = window.confirm(action === "refund"
+      ? `Refund ${formatNaira(r.amount)} to the customer's FanFi wallet? Only do this if TopUpHubb shows the top-up did NOT go through.`
+      : "Mark this top-up as delivered? Only do this if TopUpHubb shows it went through.");
+    if (!ok) return;
+    setResolvingId(r.requestId);
+    try {
+      await api.post(`/admin/vtu-transactions/${r.requestId}/resolve`, { action });
+      load(cursor, { keepHistory: true });
+    } catch (err) {
+      setError(err.message || "Couldn't resolve this transaction.");
+    }
+    setResolvingId(null);
+  };
+
   const labelFor = (r) => {
     if (r.type === "data") return `${(r.network || "").toUpperCase()} Data · ${r.phone}`;
     if (r.type === "airtime") return `${(r.network || "").toUpperCase()} Airtime · ${r.phone}`;
     if (r.type === "bill") return `${r.provider || ""} ${r.billType || ""} · ${r.billersCode || ""}`;
     if (r.type === "exam") return `${r.examName || ""} Result Checker PIN`;
     if (r.type === "broadband") return `${(r.network || "").toUpperCase()} Broadband · ${r.phone}`;
+    if (r.type === "betting") return `${r.company || ""} Betting · ${r.bettingUserId || ""}${r.accountName ? ` (${r.accountName})` : ""}`;
     return r.type;
   };
 
@@ -212,7 +232,24 @@ const AdminVtuTransactions = () => {
                   {r.type === "exam" && r.pin && (
                     <p className="text-iris font-dm text-xs mt-1 tracking-wide">PIN: {r.pin}</p>
                   )}
-                  {(r.status === "pending" || r.status === "initiated") && (
+                  {r.type === "betting" && r.status === "initiated" && (
+                    <div className="mt-3">
+                      <p className="text-yellow-400/80 font-dm text-xs mb-2">
+                        Unconfirmed: TopUpHubb didn't answer. Check this order in your TopUpHubb dashboard, then:
+                      </p>
+                      <div className="flex gap-2">
+                        <button onClick={() => resolveBetting(r, "delivered")} disabled={resolvingId === r.requestId}
+                          className="flex items-center gap-1.5 bg-iris/10 border border-iris/25 text-iris font-dm text-xs px-3 py-1.5 rounded-lg disabled:opacity-50">
+                          <FiCheckCircle size={12} /> Mark delivered
+                        </button>
+                        <button onClick={() => resolveBetting(r, "refund")} disabled={resolvingId === r.requestId}
+                          className="flex items-center gap-1.5 bg-red-500/10 border border-red-500/25 text-red-400 font-dm text-xs px-3 py-1.5 rounded-lg disabled:opacity-50">
+                          <FiRotateCcw size={12} /> Refund customer
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {r.type !== "betting" && (r.status === "pending" || r.status === "initiated") && (
                     <button
                       onClick={() => requery(r.requestId)}
                       disabled={requeryingId === r.requestId}

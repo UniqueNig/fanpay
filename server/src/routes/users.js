@@ -30,7 +30,7 @@ function generateAccountNumber() {
 // actual enforcement point; keep it as the superset of what the frontend hides.
 const HIDDEN_META_KEYS = new Set([
   "buyingPrice", "sellingPrice", "maskawasubId", "vtpassTxId", "apiResponse",
-  "adminAction", "adminUid",
+  "adminAction", "adminUid", "resolvedBy", "resolvedAt",
 ]);
 
 function sanitizeMeta(meta = {}) {

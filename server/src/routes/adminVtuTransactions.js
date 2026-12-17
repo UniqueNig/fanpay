@@ -2,11 +2,12 @@ import { Router } from "express";
 import { requireAdmin } from "../middleware/requireAdmin.js";
 import { ApiError } from "../middleware/errorHandler.js";
 import { Transaction } from "../models/Transaction.js";
-import { reconcileOneVtuTransaction } from "../jobs/reconcileVtu.js";
+import { body, validationResult } from "express-validator";
+import { reconcileOneVtuTransaction, applyFinalStatus } from "../jobs/reconcileVtu.js";
 
 const router = Router();
 
-const TYPE_PREFIX = { airtime: "AIR-", data: "DATA-", bill: "BILL-", exam: "EXAM-", broadband: "BBAND-" };
+const TYPE_PREFIX = { airtime: "AIR-", data: "DATA-", bill: "BILL-", exam: "EXAM-", broadband: "BBAND-", betting: "BET-" };
 
 // meta.deliveryStatus is never a fixed enum — it's whatever raw string each
 // provider's own status field returns (services/setsub.js's "processing"/
@@ -28,6 +29,7 @@ function shapeVtuTx(tx, isReversed) {
     : tx.reference.startsWith("DATA-") ? "data"
     : tx.reference.startsWith("EXAM-") ? "exam"
     : tx.reference.startsWith("BBAND-") ? "broadband"
+    : tx.reference.startsWith("BET-") ? "betting"
     : "bill";
   const requestId = tx.reference.slice(tx.reference.indexOf("-") + 1);
   const raw = tx.meta?.deliveryStatus;
@@ -51,6 +53,9 @@ function shapeVtuTx(tx, isReversed) {
     billersCode: tx.meta?.billersCode,
     examName: tx.meta?.examName,
     pin: tx.meta?.pin,
+    company: tx.meta?.company,
+    bettingUserId: tx.meta?.bettingUserId,
+    accountName: tx.meta?.accountName,
   };
 }
 
@@ -75,7 +80,7 @@ router.get("/", requireAdmin, async (req, res, next) => {
     // purchase itself still shows, now correctly labeled "Reversed" below.
     const REFUND_EXCLUDE = "(?!.*_refund$)";
     let referencePrefix;
-    if (type === "all") referencePrefix = "(AIR|DATA|BILL|EXAM|BBAND)-";
+    if (type === "all") referencePrefix = "(AIR|DATA|BILL|EXAM|BBAND|BET)-";
     else if (TYPE_PREFIX[type]) referencePrefix = TYPE_PREFIX[type];
     else throw new ApiError(400, `Unknown type: ${type}`);
 
@@ -146,7 +151,7 @@ router.post("/:requestId/requery", requireAdmin, async (req, res, next) => {
   try {
     const { requestId } = req.params;
     const txn = await Transaction.findOne({
-      reference: { $in: [`AIR-${requestId}`, `DATA-${requestId}`, `BILL-${requestId}`, `EXAM-${requestId}`, `BBAND-${requestId}`] },
+      reference: { $in: [`AIR-${requestId}`, `DATA-${requestId}`, `BILL-${requestId}`, `EXAM-${requestId}`, `BBAND-${requestId}`, `BET-${requestId}`] },
     });
     if (!txn) throw new ApiError(404, "No VTU transaction found with that request ID.");
 
@@ -156,5 +161,30 @@ router.post("/:requestId/requery", requireAdmin, async (req, res, next) => {
     next(err);
   }
 });
+
+// Manual resolution for betting top-ups whose outcome TopUpHubb never
+// confirmed (routes/vtu.js holds them as "processing" instead of refunding
+// blind, since TopUpHubb has no status lookup). The admin checks the order in
+// the TopUpHubb dashboard, then marks it delivered or refunds the customer.
+// Refunds go through applyFinalStatus, which is idempotent on reference.
+router.post(
+  "/:requestId/resolve",
+  requireAdmin,
+  [body("action").isIn(["delivered", "refund"]).withMessage("action must be 'delivered' or 'refund'.")],
+  async (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) return res.status(400).json({ error: errors.array()[0].msg });
+    try {
+      const txn = await Transaction.findOne({ reference: `BET-${req.params.requestId}` });
+      if (!txn) throw new ApiError(404, "No betting transaction found with that request ID.");
+      if (txn.meta?.deliveryStatus !== "processing") throw new ApiError(400, "Only an unconfirmed (processing) betting top-up can be resolved by hand.");
+      const status = req.body.action === "delivered" ? "successful" : "failed";
+      await applyFinalStatus(txn, status, { resolvedBy: req.uid, resolvedAt: new Date().toISOString() });
+      res.json({ success: true, status });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
 
 export default router;

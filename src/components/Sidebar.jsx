@@ -2,8 +2,9 @@ import React from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   FiGrid, FiFileText, FiSmartphone, FiPhoneCall, FiTag, FiRadio,
-  FiLogOut, FiX, FiPlusCircle, FiList, FiShield, FiSettings, FiUserCheck, FiBookOpen, FiCode, FiGift,
+  FiLogOut, FiX, FiPlusCircle, FiList, FiShield, FiSettings, FiUserCheck, FiBookOpen, FiCode, FiGift, FiAward,
 } from "react-icons/fi";
+import { useBettingVisible } from "../bettingVisibility";
 import { useAuth } from "../context/AuthContext";
 import FanFiLogo from "./FanFiLogo";
 import Skeleton from "./Skeleton";
@@ -20,6 +21,7 @@ const navItems = [
   { to: "/recharge?type=data", icon: <FiSmartphone size={17} />, label: "Buy Data" },
   { to: "/broadband", icon: <FiRadio size={17} />, label: "Broadband" },
   { to: "/bills", icon: <FiFileText size={17} />, label: "Pay Bills" },
+  { to: "/betting", icon: <FiAward size={17} />, label: "Betting", betting: true },
   { to: "/result-checker", icon: <FiBookOpen size={17} />, label: "Result Checker" },
   { to: "/rewards", icon: <FiGift size={17} />, label: "Rewards" },
   { to: "/pricing", icon: <FiTag size={17} />, label: "Pricing" },
@@ -30,6 +32,7 @@ const navItems = [
 const Sidebar = ({ mobileOpen, setMobileOpen }) => {
   const { user, userData, logout, isAdmin, loading } = useAuth();
   const navigate = useNavigate();
+  const showBetting = useBettingVisible();
 
   const handleLogout = async () => {
     await logout();
@@ -89,7 +92,7 @@ const Sidebar = ({ mobileOpen, setMobileOpen }) => {
 
       {/* Nav */}
       <nav className="flex-1 px-3 py-4 flex flex-col gap-1 overflow-y-auto">
-        {navItems.map((item) => (
+        {navItems.filter((item) => !item.betting || showBetting).map((item) => (
           <NavLink
             key={item.to}
             to={item.to}

@@ -29,6 +29,12 @@ const appSettingsSchema = new mongoose.Schema(
       bills: { type: Boolean, default: true },
       exam: { type: Boolean, default: true },
       broadband: { type: Boolean, default: true },
+      betting: { type: Boolean, default: true },
+    },
+    // Web-only features the Android app hides unless switched on here (betting:
+    // Google Play restricts apps that move money into gambling accounts).
+    appFeatures: {
+      betting: { type: Boolean, default: false },
     },
     // Airtime/data/cable/electricity/exam pricing all live in the
     // ProductPrice catalog now (see models/ProductPrice.js,
@@ -51,6 +57,9 @@ const appSettingsSchema = new mongoose.Schema(
       // amount+fee, the wallet is credited exactly `amount`, so FanFi
       // doesn't absorb Paystack's own transaction fee.
       paystackDepositFeePercent: { type: Number, default: 1.5 },
+      // Flat fee ON TOP of a betting wallet top-up (customer pays amount + fee,
+      // the betting account gets exactly the amount). 0 = no fee.
+      bettingFeeFlat: { type: Number, default: 0, min: 0 },
     },
     // Caps on airtime/data/cable/electricity purchases for accounts that
     // haven't completed KYC (routes/vtu.js's requireBalanceAndPin) — deposits

@@ -41,7 +41,7 @@ function isStale(txn) {
 // pending") is handled identically regardless of which API reported it.
 // creditWallet is idempotent on reference, so calling this twice for the
 // same transaction (e.g. cron + manual requery both catching it) is safe.
-async function applyFinalStatus(txn, status, extra = {}) {
+export async function applyFinalStatus(txn, status, extra = {}) {
   if (!SUCCESS_STATUSES.includes(status)) {
     const user = await User.findById(txn.userId);
     if (user) {

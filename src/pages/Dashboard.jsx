@@ -10,8 +10,9 @@ import { api } from "../api";
 import { formatNaira, formatDate, formatTime } from "../utils/helpers";
 import {
   FiFileText, FiSmartphone, FiPhoneCall, FiUsers, FiRadio,
-  FiArrowUpRight, FiArrowDownLeft, FiEye, FiEyeOff, FiPlusCircle, FiCopy, FiCheck,
+  FiArrowUpRight, FiArrowDownLeft, FiEye, FiEyeOff, FiPlusCircle, FiCopy, FiCheck, FiAward,
 } from "react-icons/fi";
+import { useBettingVisible } from "../bettingVisibility";
 
 // Absolute site URL, not window.location.origin — inside the mobile app the
 // origin is https://localhost, which would make shared referral links useless.
@@ -26,6 +27,7 @@ const quickActions = [
   { to: "/recharge?type=data", icon: <FiSmartphone size={22} />, label: "Buy Data", color: "text-gold", bg: "bg-gold/10 border-gold/25", hoverBg: "hover:bg-gold/20" },
   { to: "/bills", icon: <FiFileText size={22} />, label: "Pay Bills", color: "text-orange-400", bg: "bg-orange-400/10 border-orange-400/25", hoverBg: "hover:bg-orange-400/20" },
   { to: "/broadband", icon: <FiRadio size={22} />, label: "Broadband", color: "text-teal-400", bg: "bg-teal-400/10 border-teal-400/25", hoverBg: "hover:bg-teal-400/20" },
+  { to: "/betting", icon: <FiAward size={22} />, label: "Betting", color: "text-rose-400", bg: "bg-rose-400/10 border-rose-400/25", hoverBg: "hover:bg-rose-400/20", betting: true },
 ];
 
 // Tiny non-cryptographic hash so the announcement's dismissal key in
@@ -62,6 +64,7 @@ function getBonusModalVariant(welcomeBonus) {
 
 const Dashboard = () => {
   const { userData, user } = useAuth();
+  const showBetting = useBettingVisible();
   const [hideBalance, setHideBalance] = useState(false);
   const [selected, setSelected] = useState(null);
   const [virtualAccounts, setVirtualAccounts] = useState(null);
@@ -222,7 +225,7 @@ const Dashboard = () => {
         <div className="mb-8">
           <h2 className="font-syne font-semibold text-ink text-base mb-4">Quick Actions</h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {quickActions.map((a, i) => (
+            {quickActions.filter((a) => !a.betting || showBetting).map((a, i) => (
               <Link
                 key={i}
                 to={a.to}
