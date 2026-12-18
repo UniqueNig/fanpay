@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://fanpay-peach.vercel.app").replace(/\/+$/, "");
+const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://fanfi-ng.vercel.app").replace(/\/+$/, "");
 const SITE_NAME = "FanFi";
 const DEFAULT_DESCRIPTION = "Fund your wallet, buy airtime and data, and pay electricity and cable TV bills — all in one simple app.";
 // PNG, not SVG — WhatsApp/Facebook/LinkedIn's link-preview crawlers

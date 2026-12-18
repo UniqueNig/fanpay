@@ -16,7 +16,7 @@ import { useBettingVisible } from "../bettingVisibility";
 
 // Absolute site URL, not window.location.origin — inside the mobile app the
 // origin is https://localhost, which would make shared referral links useless.
-const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://fanpay-peach.vercel.app").replace(/\/+$/, "");
+const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://fanfi-ng.vercel.app").replace(/\/+$/, "");
 
 // Transfer/Send Money deliberately left out for now — see the same note in
 // Sidebar.jsx. Recharge split into two tiles (Airtime/Data) rather than one
