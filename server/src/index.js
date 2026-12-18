@@ -83,6 +83,19 @@ const app = express();
 // (the platform's proxy), not an arbitrary chain of client-supplied headers.
 app.set("trust proxy", 1);
 
+// Requests that come through the Cloudflare Worker (cloudflare/api-proxy.js,
+// used because some Nigerian networks can't reach *.onrender.com) arrive from
+// Cloudflare's address, not the customer's. The Worker forwards the real
+// client IP with a shared secret; only when the secret matches is that IP
+// trusted, so nobody can fake their IP by calling Render directly.
+app.use((req, res, next) => {
+  const ip = req.get("x-fanfi-client-ip");
+  if (env.proxySecret && ip && req.get("x-fanfi-proxy-secret") === env.proxySecret && /^[0-9a-fA-F:.]{3,45}$/.test(ip)) {
+    Object.defineProperty(req, "ip", { value: ip, configurable: true });
+  }
+  next();
+});
+
 app.use(helmet());
 app.use(
   cors({

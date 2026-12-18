@@ -60,6 +60,9 @@ export const env = {
   // at boot, same as the other VTU providers: the Betting page just reports
   // the service unavailable until TOPUPHUBB_API_KEY is set.
   topuphubbApiKey: process.env.TOPUPHUBB_API_KEY,
+  // Shared with the Cloudflare Worker in front of the API (cloudflare/api-proxy.js)
+  // so the server can trust the real client IP it forwards. Optional.
+  proxySecret: process.env.PROXY_SECRET,
   topuphubbBaseUrl: process.env.TOPUPHUBB_BASE_URL || "https://www.topuphubb.com/api/v1",
   setsubBaseUrl: process.env.SETSUB_BASE_URL || "https://sandbox.setsub.com/api/v1",
   setsubEmail: process.env.SETSUB_EMAIL,
