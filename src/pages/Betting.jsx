@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
-import { FiCheckCircle, FiAlertCircle, FiLoader, FiClock, FiUser } from "react-icons/fi";
+import { FiCheckCircle, FiAlertCircle, FiLoader, FiClock, FiUser, FiCheck } from "react-icons/fi";
 import DashboardLayout from "../components/DashboardLayout";
 import PinConfirmModal from "../components/PinConfirmModal";
 import { useAuth } from "../context/AuthContext";
@@ -12,6 +12,8 @@ import { formatNaira } from "../utils/helpers";
 // server/src/routes/vtu.js. The account is verified first so the customer
 // sees whose wallet they're funding before paying.
 const QUICK_AMOUNTS = [500, 1000, 2000, 5000, 10000];
+// The server lists popular brands first; these get buttons, the rest a dropdown.
+const FEATURED_COUNT = 6;
 
 const Betting = () => {
   const { user, userData, fetchUserData } = useAuth();
@@ -21,6 +23,8 @@ const Betting = () => {
   const [company, setCompany] = useState(null);
   const [userId, setUserId] = useState("");
   const [verifying, setVerifying] = useState(false);
+  const [verified, setVerified] = useState(false);
+  // TopUpHubb may confirm an account without telling us the holder's name.
   const [accountName, setAccountName] = useState("");
   const [verifyError, setVerifyError] = useState("");
   const [amount, setAmount] = useState("");
@@ -39,6 +43,7 @@ const Betting = () => {
   const changeAccount = (nextCompany, nextUserId) => {
     setCompany(nextCompany);
     setUserId(nextUserId);
+    setVerified(false);
     setAccountName("");
     setVerifyError("");
   };
@@ -49,7 +54,8 @@ const Betting = () => {
     setVerifyError("");
     try {
       const res = await api.get(`/vtu/verify-betting/${company.code}/${encodeURIComponent(userId.trim())}`);
-      setAccountName(res.customerName || "Account found");
+      setVerified(true);
+      setAccountName(res.customerName || "");
     } catch (err) {
       setVerifyError(err.message || "We couldn't find that betting account.");
     }
@@ -65,7 +71,7 @@ const Betting = () => {
   const handlePayClick = (e) => {
     e.preventDefault();
     setError("");
-    if (!company || !accountName || !amountValid) return;
+    if (!company || !verified || !amountValid) return;
     if (total > balance) return setError("Insufficient balance. Please deposit more funds.");
     if (!userData?.hasPin) return navigate("/set-pin", { state: { returnTo: "/betting" } });
     setPinError("");
@@ -152,7 +158,7 @@ const Betting = () => {
               <div>
                 <label className="text-ink/80 font-dm text-sm font-medium mb-2 block">Betting Company</label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {options.companies.map((c) => (
+                  {options.companies.slice(0, FEATURED_COUNT).map((c) => (
                     <button key={c.code} type="button" onClick={() => changeAccount(c, userId)}
                       className={`py-3.5 px-3 rounded-xl font-syne font-bold text-sm border-2 transition-all duration-200 ${
                         company?.code === c.code ? "border-iris/60 bg-iris/15 text-iris" : "border-line bg-surface hover:bg-line text-ink/60"}`}>
@@ -160,6 +166,15 @@ const Betting = () => {
                     </button>
                   ))}
                 </div>
+                {options.companies.length > FEATURED_COUNT && (
+                  <select
+                    value={options.companies.slice(FEATURED_COUNT).some((c) => c.code === company?.code) ? company.code : ""}
+                    onChange={(e) => changeAccount(options.companies.find((c) => c.code === e.target.value) || null, userId)}
+                    className="input-field-light text-sm mt-2.5">
+                    <option value="">Other company...</option>
+                    {options.companies.slice(FEATURED_COUNT).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
+                  </select>
+                )}
               </div>
 
               <div>
@@ -167,15 +182,17 @@ const Betting = () => {
                 <div className="flex gap-2">
                   <input value={userId} onChange={(e) => changeAccount(company, e.target.value)} onBlur={verify}
                     className="input-field-light text-base flex-1" placeholder="Your account ID on the betting site" maxLength={40} required />
-                  <button type="button" onClick={verify} disabled={!company || userId.trim().length < 3 || verifying || !!accountName}
+                  <button type="button" onClick={verify} disabled={!company || userId.trim().length < 3 || verifying || verified}
                     className="shrink-0 font-dm text-sm font-medium text-iris border border-iris/30 rounded-xl px-4 hover:bg-iris/10 disabled:opacity-50">
-                    {verifying ? <FiLoader className="animate-spin" /> : accountName ? "Verified" : "Verify"}
+                    {verifying ? <FiLoader className="animate-spin" /> : verified ? "Verified" : "Verify"}
                   </button>
                 </div>
                 {!company && userId && <p className="text-ink/40 font-dm text-xs mt-2">Select a betting company first.</p>}
-                {accountName && (
+                {verified && (accountName ? (
                   <p className="flex items-center gap-1.5 text-iris font-dm text-sm mt-2"><FiUser size={14} /> Funding: <span className="font-semibold">{accountName}</span></p>
-                )}
+                ) : (
+                  <p className="flex items-center gap-1.5 text-iris font-dm text-sm mt-2"><FiCheck size={14} /> {company?.name} account verified</p>
+                ))}
                 {verifyError && <p className="text-red-400 font-dm text-xs mt-2">{verifyError}</p>}
               </div>
 
@@ -196,11 +213,11 @@ const Betting = () => {
                 )}
               </div>
 
-              <button type="submit" disabled={loading || !company || !accountName || !amountValid || total > balance}
+              <button type="submit" disabled={loading || !company || !verified || !amountValid || total > balance}
                 className="btn-iris flex items-center justify-center gap-2 py-4 text-base disabled:opacity-50 disabled:cursor-not-allowed">
                 {loading ? "Processing..." : `Pay ${amountValid ? formatNaira(total) : ""} from Wallet`}
               </button>
-              <p className="text-ink/30 font-dm text-xs text-center">Make sure the user ID and name above are yours. Funds sent to the wrong account can't be reversed.</p>
+              <p className="text-ink/30 font-dm text-xs text-center">Double-check the user ID is yours. Funds sent to the wrong account can't be reversed.</p>
             </form>
           </div>
         )}
@@ -212,7 +229,7 @@ const Betting = () => {
             summary={[
               { label: "Company", value: company?.name },
               { label: "User ID", value: userId.trim() },
-              { label: "Account name", value: accountName },
+              { label: "Account", value: accountName || "Verified" },
               ...(fee > 0 ? [{ label: "Fee", value: formatNaira(fee) }] : []),
             ]}
             balance={balance}

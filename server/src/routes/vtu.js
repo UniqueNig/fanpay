@@ -21,7 +21,7 @@ import { getAirtimeRate, resolveDataPlanPrice, listDataCatalog } from "../servic
 import { resolveEffectivePrice } from "../services/developerPricing.js";
 import { safeCheckAndUnlock } from "../services/growthEngine.js";
 import { reportPurchaseFailure } from "../services/purchaseAlerts.js";
-import { BETTING_COMPANIES, BETTING_MIN_AMOUNT, isBettingCompany, topuphubbValidateBetting, topuphubbBuyBetting } from "../services/topuphubb.js";
+import { BETTING_MIN_AMOUNT, listBettingCompanies, findBettingCompany, topuphubbValidateBetting, topuphubbBuyBetting } from "../services/topuphubb.js";
 import { reconcileOneVtuTransaction } from "../jobs/reconcileVtu.js";
 import { User } from "../models/User.js";
 import { Transaction } from "../models/Transaction.js";
@@ -804,7 +804,7 @@ router.get("/betting/options", requireAuth, async (req, res, next) => {
   try {
     const settings = await getSettings();
     res.json({
-      companies: BETTING_COMPANIES,
+      companies: await listBettingCompanies(),
       minAmount: BETTING_MIN_AMOUNT,
       fee: settings.pricing?.bettingFeeFlat || 0,
       // Off until TOPUPHUBB_API_KEY is set, so customers never fill in a form that can't go through.
@@ -818,11 +818,12 @@ router.get("/betting/options", requireAuth, async (req, res, next) => {
 
 router.get("/verify-betting/:company/:userId", requireAuth, async (req, res, next) => {
   try {
-    const company = req.params.company.toUpperCase();
-    if (!isBettingCompany(company)) throw new ApiError(400, "Unknown betting company.");
+    const company = req.params.company;
+    if (!(await findBettingCompany(company))) throw new ApiError(400, "Unknown betting company.");
     const userId = req.params.userId.trim();
     if (!/^[A-Za-z0-9_-]{3,40}$/.test(userId)) throw new ApiError(400, "Enter a valid betting user ID.");
-    res.json(await topuphubbValidateBetting({ company, userId }));
+    const { customerName } = await topuphubbValidateBetting({ company, userId });
+    res.json({ verified: true, customerName });
   } catch (err) {
     next(err);
   }
@@ -840,11 +841,12 @@ router.post(
   async (req, res, next) => {
     if (!checkValidation(req, res)) return;
     try {
-      const company = req.body.company.toUpperCase();
+      const company = req.body.company.trim();
       const userId = req.body.userId.trim();
       const amount = Number(req.body.amount);
       const { pin } = req.body;
-      if (!isBettingCompany(company)) throw new ApiError(400, "Unknown betting company.");
+      const companyInfo = await findBettingCompany(company);
+      if (!companyInfo) throw new ApiError(400, "Unknown betting company.");
 
       const settings = await getSettings();
       assertNotMaintenance(settings);
@@ -856,11 +858,11 @@ router.post(
       await requireBalanceAndPin(req.uid, chargeAmount, pin, settings);
 
       // Re-validate server-side so a stale or mistyped ID never gets funded.
-      const { customerName } = await topuphubbValidateBetting({ company, userId });
+      const { customerName, validationReference } = await topuphubbValidateBetting({ company, userId });
 
       const requestId = Date.now().toString();
       const ref = "BET-" + requestId;
-      const companyName = BETTING_COMPANIES.find((c) => c.code === company)?.name || company;
+      const companyName = companyInfo.name;
       const title = `${companyName} Wallet – ${userId}`;
 
       const result = await debitThenPurchase(
@@ -869,8 +871,8 @@ router.post(
         ref,
         title,
         "🏆",
-        { company, bettingUserId: userId, accountName: customerName, amount, fee, buyingPrice: amount, sellingPrice: chargeAmount },
-        () => topuphubbBuyBetting({ company, userId, amount, requestId: ref }),
+        { company: companyName, companyCode: company, bettingUserId: userId, accountName: customerName, amount, fee, buyingPrice: amount, sellingPrice: chargeAmount },
+        () => topuphubbBuyBetting({ company, userId, amount, requestId: ref, validationReference }),
         "topuphubb"
       );
 

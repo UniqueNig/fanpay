@@ -15,18 +15,52 @@ import { ApiError } from "../middleware/errorHandler.js";
 // holds the transaction as "processing" for an admin to resolve instead of
 // refunding blind. Only an answer that clearly says "not done" is refunded.
 
-// Codes from TopUpHubb's docs ("e.g. BET9JA, SPORTYBET, 1XBET, BETKING, MSPORT").
-export const BETTING_COMPANIES = [
-  { code: "BET9JA", name: "Bet9ja" },
-  { code: "SPORTYBET", name: "SportyBet" },
-  { code: "1XBET", name: "1xBet" },
-  { code: "BETKING", name: "BetKing" },
-  { code: "MSPORT", name: "MSport" },
-];
 export const BETTING_MIN_AMOUNT = 100;
 
-export function isBettingCompany(code) {
-  return BETTING_COMPANIES.some((c) => c.code === code);
+// Company codes come live from GET ?endpoint=providers&service=betting
+// (TopUpHubb changed them in Dec 2026, e.g. "biller-sporty-bet"), cached for
+// an hour. That list also carries gift cards, game top-ups and agent/company
+// wallets, which aren't customer betting accounts, so those are filtered out.
+// Popular brands are listed first; FALLBACK is used only if the live list
+// can't be fetched.
+const NOT_BETTING = /free fire|pubg|steam|agent|consult|limited|\bltd\b|assets|investments|zero-degree|solutions/i;
+const POPULAR = ["sportybet", "bet9ja", "1xbet", "betking", "msport", "betway", "bangbet", "betpawa", "nairabet", "merrybet"];
+const FALLBACK = [
+  { code: "biller-sporty-bet", name: "SportyBet" },
+  { code: "BET9JA", name: "Bet9ja" },
+  { code: "biller-1x-bet", name: "1xBet" },
+  { code: "biller-bet-king", name: "BetKing" },
+  { code: "biller-m-sport", name: "MSport" },
+];
+const CACHE_MS = 60 * 60 * 1000;
+let cache = { at: 0, list: null };
+
+export async function listBettingCompanies() {
+  if (cache.list && Date.now() - cache.at < CACHE_MS) return cache.list;
+  if (!env.topuphubbApiKey) return FALLBACK;
+  try {
+    const res = await axios.get(env.topuphubbBaseUrl, {
+      params: { endpoint: "providers", service: "betting" }, headers: headers(), timeout: 20000,
+    });
+    const rank = (name) => {
+      const i = POPULAR.indexOf(name.toLowerCase().replace(/[^a-z0-9]/g, ""));
+      return i === -1 ? POPULAR.length : i;
+    };
+    const list = (res.data?.providers || [])
+      .filter((p) => p.code && p.name && !NOT_BETTING.test(p.name))
+      .map((p) => ({ code: p.code, name: p.name }))
+      .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+    if (!list.length) throw new Error("empty provider list");
+    cache = { at: Date.now(), list };
+    return list;
+  } catch (err) {
+    console.error("TopUpHubb providers error:", err.response?.status, err.response?.data || err.message);
+    return cache.list || FALLBACK;
+  }
+}
+
+export async function findBettingCompany(code) {
+  return (await listBettingCompanies()).find((c) => c.code === code) || null;
 }
 
 function assertConfigured() {
@@ -79,16 +113,24 @@ export async function topuphubbValidateBetting({ company, userId }) {
     console.error("TopUpHubb validate_betting rejected:", res.data);
     throw new ApiError(400, "We couldn't find that betting account. Check the user ID and try again.");
   }
-  return { customerName: res.data?.name || null };
+  // TopUpHubb now often returns a placeholder ("Verified") instead of the
+  // account holder's name — only pass a real name through.
+  const name = res.data?.customer_name || res.data?.name || "";
+  const customerName = name && !/^verified$/i.test(name.trim()) ? name.trim() : null;
+  return { customerName, validationReference: res.data?.validation_reference || null };
 }
 
-export async function topuphubbBuyBetting({ company, userId, amount, requestId }) {
+export async function topuphubbBuyBetting({ company, userId, amount, requestId, validationReference }) {
   assertConfigured();
   let res;
   try {
     res = await axios.post(
       env.topuphubbBaseUrl,
-      { endpoint: "buy_betting", betting_company: company, betting_user_id: userId, amount, request_id: requestId },
+      {
+        endpoint: "buy_betting", betting_company: company, betting_user_id: userId, amount, request_id: requestId,
+        // validate_betting now says requires_validation_ref: true
+        ...(validationReference ? { validation_reference: validationReference } : {}),
+      },
       { headers: headers(), timeout: 45000 }
     );
   } catch (err) {
