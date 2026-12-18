@@ -25,8 +25,10 @@ export const env = {
   // allowed on top of that, so shipping the app never needs an env change.
   allowedOrigins: [
     ...(process.env.ALLOWED_ORIGIN || "http://localhost:5173").split(","),
-    // The live website, current and old address (the old one redirects to
-    // the new, but a tab opened before the switch still calls from it).
+    // The live website: fanfi.pages.dev (Cloudflare, forwards to Vercel) plus
+    // the Vercel addresses, which redirect to it but a tab opened before the
+    // switch may still call from.
+    "https://fanfi.pages.dev",
     "https://fanfi-ng.vercel.app",
     "https://fanpay-peach.vercel.app",
     "https://localhost",
@@ -91,5 +93,5 @@ export const env = {
   // their own DOM, not this app's, so relative paths don't work). Same
   // fallback src/components/SEO.jsx already uses for og:url, so the two
   // stay in sync without a shared config file.
-  publicAppUrl: (process.env.PUBLIC_APP_URL || "https://fanfi-ng.vercel.app").replace(/\/+$/, ""),
+  publicAppUrl: (process.env.PUBLIC_APP_URL || "https://fanfi.pages.dev").replace(/\/+$/, ""),
 };

@@ -23,4 +23,4 @@ Disallow: /kyc
 Disallow: /set-pin
 Disallow: /admin
 
-Sitemap: https://fanfi-ng.vercel.app/sitemap.xml
+Sitemap: https://fanfi.pages.dev/sitemap.xml

@@ -7,7 +7,7 @@ import { FiCheck, FiCopy, FiGift, FiUsers, FiUserCheck, FiCreditCard, FiShopping
 
 // Absolute site URL, not window.location.origin — inside the mobile app the
 // origin is https://localhost, which would make shared referral links useless.
-const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://fanfi-ng.vercel.app").replace(/\/+$/, "");
+const SITE_URL = (import.meta.env.VITE_SITE_URL || "https://fanfi.pages.dev").replace(/\/+$/, "");
 
 export const ChecklistItem = ({ done, label, sublabel }) => (
   <div className="flex items-center gap-3 py-3">

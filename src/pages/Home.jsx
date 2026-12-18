@@ -47,7 +47,7 @@ const ORG_SCHEMA = {
   "@type": "Organization",
   name: "FanFi",
   description: "Buy airtime, data, pay utility bills, access developer APIs, and manage your digital payment services from one secure platform.",
-  url: "https://fanfi-ng.vercel.app/",
+  url: "https://fanfi.pages.dev/",
   email: "faniyie9@gmail.com",
   telephone: "+2348147261388",
   address: { "@type": "PostalAddress", addressLocality: "Abeokuta", addressRegion: "Ogun State", addressCountry: "NG" },
