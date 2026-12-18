@@ -2,7 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { FiCode, FiArrowRight } from "react-icons/fi";
 
-const SNIPPET = `POST https://fanpay-api-iti0.onrender.com/api/v1/airtime
+const SNIPPET = `POST https://fanfi-api.fanfi-ng.workers.dev/api/v1/airtime
 X-Api-Key: fk_sandbox_...
 Content-Type: application/json
 

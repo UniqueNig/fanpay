@@ -42,7 +42,7 @@ const SubSection = ({ title, children }) => (
   </div>
 );
 
-const BASE_URL = "https://fanpay-api-iti0.onrender.com/api/v1";
+const BASE_URL = "https://fanfi-api.fanfi-ng.workers.dev/api/v1";
 
 const TOC = [
   { id: "base-url", label: "Base URL" },

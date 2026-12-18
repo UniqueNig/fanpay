@@ -1,0 +1,10 @@
+# Deploy from this folder:  npx wrangler deploy
+# PROXY_SECRET is set separately (never in this file):
+#   npx wrangler secret put PROXY_SECRET
+name = "fanfi-api"
+main = "api-proxy.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+ORIGIN = "https://fanpay-api-iti0.onrender.com"
